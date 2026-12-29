@@ -30,6 +30,10 @@ public class NavmeshIPC : IDisposable {
     public bool IsEnabled => _mtr.IsSupported;
 
     public bool IsReady() => _mtr.IsSupported && _mtr.IsReadySafe;
+    public Vector3? QueryMeshNearestPoint(Vector3 pos, float halfExtentXZ, float halfExtentY)
+        => _mtr.GetNearestPointOnMesh(pos, halfExtentXZ, halfExtentY);
+    public Vector3? QueryMeshPointOnFloor(Vector3 pos, bool allowUnlandable, float halfExtentXZ)
+        => _mtr.GetFloor(pos, allowUnlandable, halfExtentXZ);
 
     public void MoveTo(List<Vector3> waypoints, bool fly) {
         LastRequestFailure = null;
@@ -43,7 +47,7 @@ public class NavmeshIPC : IDisposable {
         _mtr.Stop();
     }
 
-    public bool IsRunning() => _navigation.Following && _mtr.IsPathingSafe;
+    public bool IsRunning() => _navigation.Following && _mtr.IsPathingSafe && _mtr.IsMovingSafe && !_mtr.IsPathfindingSafe;
     public Vector3? CurrentWaypoint() => null;
     public int? RemainingWaypointCount() => null;
 

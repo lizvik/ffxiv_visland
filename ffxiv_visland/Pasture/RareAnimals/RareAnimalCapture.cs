@@ -76,13 +76,15 @@ internal sealed unsafe class RareAnimalCapture : IDisposable {
         if (!Service.Navmesh.IsReady()) return Reject(R.NavmeshRequired);
         Vector3? destination = live?.Position;
         if (destination == null && animal.Definition.CaveApproach is { } caveApproach) {
-            destination = caveApproach;
+            destination = Service.Navmesh.QueryMeshNearestPoint(caveApproach, 3, 2);
+            if (!destination.HasValue) return Reject(R.CaveNavigationUnavailable);
         }
         else if (destination == null) {
             var map = TerritoryTypeMap();
             if (map == null) return Reject(R.NoFloor);
             var world = RareAnimalLocations.MapToWorld(new(animal.Definition.X, animal.Definition.Y), map.Value);
-            destination = GroundCollision.FloorAt(world.X, world.Y);
+            destination = Service.Navmesh.QueryMeshPointOnFloor(new(world.X, 1000, world.Y), false, 2)
+                ?? GroundCollision.FloorAt(world.X, world.Y);
         }
         if (!destination.HasValue) return Reject(R.NoFloor);
         _animal = animal;
