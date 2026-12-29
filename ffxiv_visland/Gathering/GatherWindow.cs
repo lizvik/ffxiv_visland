@@ -299,10 +299,6 @@ public class GatherWindow : Window {
             RouteDB.NotifyModified();
         ImGuiEx.HelpMarker(Localization.GetText(LocalizationKeys.Gathering.AutomaticMovementHelp));
 
-        if (ImGui.Checkbox(Localization.GetLabel(LocalizationKeys.Gathering.GroundShortcuts, "Try short ground shortcuts"), ref RouteDB.GroundShortcuts))
-            RouteDB.NotifyModified();
-        ImGuiEx.HelpMarker(Localization.GetText(LocalizationKeys.Gathering.GroundShortcutsHelp));
-
         if (ImGui.SliderInt(Localization.GetLabel(LocalizationKeys.Gathering.StuckTimeoutSeconds, "Stuck timeout (seconds)"), ref RouteDB.StuckTimeoutSeconds, 0, 300)) {
             RouteDB.StuckTimeoutSeconds = Math.Clamp(RouteDB.StuckTimeoutSeconds, 0, 300);
             RouteDB.NotifyModified();

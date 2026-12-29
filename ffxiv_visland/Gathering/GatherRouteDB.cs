@@ -227,7 +227,7 @@ public class GatherRouteDB : Configuration.Node {
 
             // Unknown / obsolete waypoint keys are ignored by Newtonsoft (MissingMemberHandling.Ignore).
             if (import.Waypoints.Any(x => x.Pathfind && !Service.Navmesh.IsEnabled))
-                Service.ChatGui.Print($"[{Service.Interface.InternalName}] Imported route uses pathfinding, but vnavmesh is not installed. It's located on the same repo as {Service.Interface.InternalName} ({Plugin.Repo}).");
+                Service.ChatGui.Print($"[{Service.Interface.InternalName}] Imported route uses pathfinding, but MappingTheRealm (MTR) is not installed or enabled.");
 
             routeDB.Routes.Add(import);
             routeDB.NotifyModified();

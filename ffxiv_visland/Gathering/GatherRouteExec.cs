@@ -54,10 +54,7 @@ public class GatherRouteExec : IDisposable {
     private HashSet<string>? _localizedInventoryFullMessages;
     private readonly NavigationRecovery _recovery = new();
     private int _recoveryWaypoint = -1;
-    private bool NavigationUsesVolume => Player.InclusiveFlying;
-    private bool _navigationWasDiving, _offMeshUsesVolume;
-    private long _nextOffMeshMoveAt;
-    private long _nextShortcutMoveAt, _nextShortcutCheckAt;
+    private bool _navigationWasDiving;
     private readonly EzThrottler<string> _interact = new();
 
     public GatherRouteExec() {
@@ -187,7 +184,6 @@ public class GatherRouteExec : IDisposable {
 
             _movement.Shortcut.Reset();
             _movement.OffMesh.Reset();
-            _nextShortcutCheckAt = 0;
             _recoveryWaypoint = CurrentWaypoint;
         }
         if (!_movement.Active && (_movement.Result != MovementResult.Arrived
@@ -233,30 +229,10 @@ public class GatherRouteExec : IDisposable {
                 }
                 Service.Log.Information("Jump restored movement; continuing the current path.");
             }
-            // Check throughout movement, including direct paths and detours, so an expired
-            // Isle Sprint can be renewed without waiting for another pathfinding request.
+            // Check throughout movement so an expired Isle Sprint can be renewed without waiting
+            // for another pathfinding request.
             if (!Player.Mounted && !Player.ExclusiveFlying && Service.Navmesh.IsRunning())
                 Player.Sprint();
-            if (UpdateOffMeshMovement(wp)) return;
-            if ((_movement.Shortcut.Active || (!Service.Navmesh.MovementTaskBusy && _movement.Requested))
-                && TryGroundShortcut(wp)) return;
-            if (_movement.Detour.Active) {
-                if (!Service.Navmesh.IsReady()) { SetState(State.WaitingForNavmesh); return; }
-                SetState(State.Pathfinding);
-                var detourPath = _movement.Detour.Tick(Environment.TickCount64,
-                    p => Service.Navmesh.QueryMeshNearestPoint(p, 2, 5), Service.Navmesh.PathfindCancelable);
-                if (detourPath != null) {
-                    _movement.Follow(detourPath, NavigationUsesVolume);
-                    _movement.Requested = true;
-                    _movement.RequestedAt = Environment.TickCount64;
-                    Service.Log.Information($"Using alternative movement path to waypoint {CurrentWaypoint + 1}.");
-                }
-                else if (!_movement.Detour.Active) {
-                    Service.ChatGui.PrintError(Localization.GetText(LocalizationKeys.Gathering.NoDetourAvailable));
-                    Finish();
-                }
-                return;
-            }
             // skip current waypoint if target isn't there
 
             if (Service.Navmesh.IsRunning()) {
@@ -404,103 +380,6 @@ public class GatherRouteExec : IDisposable {
         return false;
     }
 
-    private bool TryBeginOffMeshMovement(GatherRouteDB.Waypoint waypoint, bool navigationFailed = false) {
-        var diving = Player.IsDiving;
-        if (_movement.OffMesh.Attempted || (NavigationUsesVolume && !diving) || Player.ExclusiveFlying
-            || (diving && !navigationFailed) || _dismount.Active
-            || !Service.Navmesh.IsReady() || Service.Navmesh.PathfindInProgress())
-            return false;
-        var origin = Player.Position;
-        // Ground polygons do not determine whether underwater movement is possible.
-        // Underwater direct movement is tried only after a volume path has failed or stalled.
-        bool? startOnMesh = diving ? null : Service.Navmesh.IsPointOnMesh(origin);
-        bool? targetOnMesh = diving ? null : Service.Navmesh.IsPointOnMesh(waypoint.Position);
-        if (startOnMesh == true && targetOnMesh == true)
-            return false;
-
-        _movement.StopNavigation();
-        _movement.Shortcut.Cancel();
-        _movement.Detour.Reset();
-        _movement.Requested = false;
-        var now = Environment.TickCount64;
-        // Bound each attempt even when normal stuck detection is disabled.
-        var stallSeconds = RouteDB.StuckTimeoutSeconds > 0 ? Math.Clamp(RouteDB.StuckTimeoutSeconds, 1, 30) : 3;
-        _movement.OffMesh.Begin(now, Player.DistanceTo(waypoint.Position), 30000, stallSeconds * 1000);
-        _offMeshUsesVolume = diving;
-        _nextOffMeshMoveAt = 0;
-        SetState(State.Moving);
-        return true;
-    }
-
-    private bool UpdateOffMeshMovement(GatherRouteDB.Waypoint waypoint) {
-        if (!_movement.OffMesh.Active)
-            return false;
-        if (_offMeshUsesVolume != Player.IsDiving || Player.ExclusiveFlying) {
-            _movement.OffMesh.Cancel();
-            _movement.StopNavigation();
-            return false;
-        }
-        var now = Environment.TickCount64;
-        var action = _movement.OffMesh.Update(now, Player.DistanceTo(waypoint.Position), !Player.IsDiving && !Player.Mounted && !Player.IsJumping);
-        if (action == GroundShortcutAction.Fallback) {
-            _movement.StopNavigation();
-            Service.Log.Warning($"[OffMeshMovement] waypoint={CurrentWaypoint + 1}; no progress or time limit, returning to navigation recovery.");
-            RecoverNavigation();
-            return true;
-        }
-        if (action == GroundShortcutAction.Jump) {
-            Player.Jump();
-        }
-        if (!Service.Navmesh.IsRunning() && now >= _nextOffMeshMoveAt) {
-            // Path.MoveTo follows coordinates directly; underwater movement needs vertical control.
-            _movement.Follow([waypoint.Position], _offMeshUsesVolume);
-            _nextOffMeshMoveAt = now + 1000;
-        }
-        SetState(State.Moving);
-        return true;
-    }
-
-    private bool TryGroundShortcut(GatherRouteDB.Waypoint waypoint) {
-        if (!RouteDB.GroundShortcuts || Player.InclusiveFlying
-            || _dismount.Active || _movement.Detour.Active || _recovery.Retries > 0) {
-            if (_movement.Shortcut.Active) {
-                _movement.Shortcut.Cancel();
-                _movement.StopNavigation();
-                _movement.Requested = false;
-            }
-            return false;
-        }
-        var now = Environment.TickCount64;
-        var distance = Player.DistanceTo(waypoint.Position);
-        if (!_movement.Shortcut.Active) {
-            if (_movement.Shortcut.Attempted || Service.Navmesh.PathfindInProgress() || now < _nextShortcutCheckAt) return false;
-            _nextShortcutCheckAt = now + 500;
-            if (!GroundShortcut.CanTraverse(Player.Position, waypoint.Position, GroundCollision.ClearBody, GroundCollision.FloorBelow)) return false;
-            _movement.Shortcut.Begin(now, distance);
-            _movement.StopNavigation();
-            _movement.Requested = false;
-            _nextShortcutMoveAt = now;
-            Service.Log.Debug($"[GroundShortcut] trying direct movement to waypoint {CurrentWaypoint + 1}, distance={distance:F2}");
-        }
-        var action = _movement.Shortcut.Update(now, distance, !Player.Mounted && !Player.IsJumping);
-        if (action == GroundShortcutAction.Fallback) {
-            _movement.StopNavigation();
-            _movement.Requested = false;
-            Service.Log.Information($"[GroundShortcut] no progress or time limit; using vnavmesh for waypoint {CurrentWaypoint + 1}");
-            return false;
-        }
-        if (action == GroundShortcutAction.Jump) {
-            Player.Jump();
-            Service.Log.Debug("[GroundShortcut] trying a jump while moving");
-        }
-        if (!Service.Navmesh.IsRunning() && now >= _nextShortcutMoveAt) {
-            _movement.Follow([waypoint.Position], false);
-            _nextShortcutMoveAt = now + 1000;
-        }
-        SetState(State.Moving);
-        return true;
-    }
-
     private bool EnsureDismounted() {
         _movement.Suspend();
         SetState(State.Dismounting);
@@ -533,22 +412,14 @@ public class GatherRouteExec : IDisposable {
         _movement.Requested = false;
         _movement.StopNavigation();
         _movement.Stuck.Reset();
-        if (CurrentRoute != null && TryBeginOffMeshMovement(CurrentRoute.Waypoints[CurrentWaypoint], navigationFailed: true))
-            return;
         if (_recovery.TryRetry(RouteDB.StuckMaxRetries)) {
             Service.Log.Information($"Recalculating navigation to waypoint {CurrentWaypoint + 1} ({failure}), retry {_recovery.Retries}/{RouteDB.StuckMaxRetries}.");
             SetState(State.Pathfinding);
             return;
         }
 
-        var waypoint = CurrentRoute!.Waypoints[CurrentWaypoint];
-        var fly = NavigationUsesVolume;
-        if (!_movement.Detour.Initialized)
-            _movement.Detour.Begin(Player.Position, waypoint.Position, fly);
-        else
-            _movement.Detour.Resume(Player.Position);
-        Service.ChatGui.Print(Localization.GetText(LocalizationKeys.Gathering.TryingDetour));
-        SetState(State.Pathfinding);
+        Service.ChatGui.PrintError(Localization.GetText(LocalizationKeys.Gathering.NoDetourAvailable));
+        Finish();
     }
 
     private void SetState(State state) {
