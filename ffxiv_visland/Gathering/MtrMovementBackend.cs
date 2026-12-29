@@ -62,6 +62,7 @@ internal sealed class MtrMovementBackend(MappingTheRealmIpc mtr) : IMovementBack
     private static MovementOptions BuildOptions(MovementSettings settings) {
         var useSpecificMount = settings.MountId != 0 && Player.IsMountUnlocked(settings.MountId);
         return new() {
+            StayInZone = true,
             UseMount = true,
             UseMountRoulette = !useSpecificMount,
             MountId = useSpecificMount ? settings.MountId : null,

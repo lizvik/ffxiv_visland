@@ -29,7 +29,7 @@ public class NavmeshIPC : IDisposable {
 
     public bool IsEnabled => _mtr.IsSupported;
 
-    public bool IsReady() => _mtr.IsSupported;
+    public bool IsReady() => _mtr.IsSupported && _mtr.IsReadySafe;
 
     public void MoveTo(List<Vector3> waypoints, bool fly) {
         LastRequestFailure = null;
