@@ -29,8 +29,10 @@ public static unsafe class WorkshopUtils {
     }
 
     public static void ClearCurrentCycleSchedule() {
+        var agent = AgentMJICraftSchedule.Instance();
+        if (agent == null) return;
         Service.Log.Info($"Clearing current cycle schedule");
-        Utils.SynthesizeEvent(&AgentMJICraftSchedule.Instance()->AgentInterface, 6, [new() { Type = AtkValueType.Int, Int = 0 }]);
+        Utils.SynthesizeEvent(&agent->AgentInterface, 6, [new() { Type = AtkValueType.Int, Int = 0 }]);
     }
 
     // Craftworks use MJICraftworksObject.LevelReq, not the separate MJIRecipe unlock flags.
@@ -86,20 +88,24 @@ public static unsafe class WorkshopUtils {
 
     // this is what the game uses to refresh the ui after adding schedules
     public static void ResetCurrentCycleToRefreshUI() {
-        Service.Log.Info($"Resetting current cycle");
         var agent = AgentMJICraftSchedule.Instance();
+        if (agent == null || agent->Data == null) return;
+        Service.Log.Info($"Resetting current cycle");
         agent->SetDisplayedCycle(agent->Data->CycleDisplayed);
         agent->Data->Flags1 |= AgentMJICraftSchedule.DataFlags1.MaterialsUpdated; // ensure material assignment addon is updated
     }
 
     public static void SetCurrentCycle(int cycle) {
+        var agent = AgentMJICraftSchedule.Instance();
+        if (agent == null) return;
         Service.Log.Info($"Setting cycle: {cycle}");
-        AgentMJICraftSchedule.Instance()->SetDisplayedCycle(cycle);
+        agent->SetDisplayedCycle(cycle);
     }
 
     public static void SetRestCycles(uint mask) {
-        Service.Log.Info($"Setting rest: {mask:X}");
         var agent = AgentMJICraftSchedule.Instance();
+        if (agent == null || agent->Data == null) return;
+        Service.Log.Info($"Setting rest: {mask:X}");
         agent->Data->NewRestCycles = mask;
         Utils.SynthesizeEvent(&agent->AgentInterface, 5, [new() { Type = AtkValueType.Int, Int = 0 }]);
     }
@@ -117,9 +123,11 @@ public static unsafe class WorkshopUtils {
     }
 
     public static void RequestDemandFavours() {
+        var manager = MJIManager.Instance();
+        if (manager == null) return;
         Service.Log.Info("Fetching demand & favours");
-        MJIManager.Instance()->RequestDemandFull();
-        MJIManager.Instance()->RequestFavorData();
+        manager->RequestDemandFull();
+        manager->RequestFavorData();
     }
 
     public static int GetMaxWorkshops() {
@@ -134,10 +142,12 @@ public static unsafe class WorkshopUtils {
     }
 
     public static List<int> GetCurrentRestCycles() {
-        var restDays1 = MJIManager.Instance()->CraftworksRestDays[0];
-        var restDays2 = MJIManager.Instance()->CraftworksRestDays[1];
-        var restDays3 = MJIManager.Instance()->CraftworksRestDays[2];
-        var restDays4 = MJIManager.Instance()->CraftworksRestDays[3];
+        var manager = MJIManager.Instance();
+        if (manager == null) return [];
+        var restDays1 = manager->CraftworksRestDays[0];
+        var restDays2 = manager->CraftworksRestDays[1];
+        var restDays3 = manager->CraftworksRestDays[2];
+        var restDays4 = manager->CraftworksRestDays[3];
 
         return [restDays1, restDays2, restDays3, restDays4];
     }

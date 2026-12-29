@@ -106,11 +106,12 @@ public static unsafe class Utils {
 
     public static AtkValue SynthesizeEvent(AgentInterface* receiver, ulong eventKind, Span<AtkValue> args) {
         AtkValue res = new();
-        receiver->ReceiveEvent(&res, args.GetPointer(0), (uint)args.Length, eventKind);
+        if (receiver != null)
+            receiver->ReceiveEvent(&res, args.GetPointer(0), (uint)args.Length, eventKind);
         return res;
     }
 
-    public static int NumItems(uint id) => InventoryManager.Instance()->GetInventoryItemCount(id);
+    public static int NumItems(uint id) => InventoryManager.Instance() is var im && im != null ? im->GetInventoryItemCount(id) : 0;
     public static int NumCowries() => NumItems(37549);
 
     public static void SortBy<TValue, TKey>(this List<TValue> list, Func<TValue, TKey> proj) where TKey : notnull, IComparable => list.Sort((l, r) => proj(l).CompareTo(proj(r)));
@@ -149,6 +150,8 @@ public static unsafe class Utils {
     }
 
     public static (bool IsBase64, string Json) FromCompressedBase64(this string compressedBase64) {
+        if (string.IsNullOrWhiteSpace(compressedBase64))
+            return (false, string.Empty);
         try {
             var data = Convert.FromBase64String(compressedBase64);
             using var compressedStream = new MemoryStream(data);
@@ -157,7 +160,7 @@ public static unsafe class Utils {
             zipStream.CopyTo(resultStream);
             return (true, Encoding.UTF8.GetString(resultStream.ToArray()));
         }
-        catch (FormatException) {
+        catch (Exception ex) when (ex is FormatException or InvalidDataException) {
             return (false, string.Empty);
         }
     }
@@ -178,7 +181,7 @@ public static unsafe class Utils {
         ImGui.SameLine();
 
         ImGui.PushItemWidth(fieldWidth * ImGuiHelpers.GlobalScale);
-        var clicked = ImGui.DragInt($"##{labelBefore}###", ref refValue);
+        var clicked = ImGui.DragInt($"##{labelBefore}", ref refValue);
         ImGui.PopItemWidth();
 
         if (labelAfter != string.Empty) {
@@ -192,8 +195,8 @@ public static unsafe class Utils {
         return clicked;
     }
 
-    public static int EorzeanHour() => DateTimeOffset.FromUnixTimeSeconds(Framework.Instance()->ClientTime.EorzeaTime).Hour;
-    public static int EorzeanMinute() => DateTimeOffset.FromUnixTimeSeconds(Framework.Instance()->ClientTime.EorzeaTime).Minute;
+    public static int EorzeanHour() => Framework.Instance() is var fw && fw != null ? DateTimeOffset.FromUnixTimeSeconds(fw->ClientTime.EorzeaTime).Hour : 0;
+    public static int EorzeanMinute() => Framework.Instance() is var fw && fw != null ? DateTimeOffset.FromUnixTimeSeconds(fw->ClientTime.EorzeaTime).Minute : 0;
 }
 
 public static class Extensions {

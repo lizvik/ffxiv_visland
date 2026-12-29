@@ -16,7 +16,7 @@ namespace visland;
 
 public sealed class Plugin : IDalamudPlugin {
     public static string Name => "visland";
-    public static string Repo => "https://puni.sh/api/repository/veyn";
+    public static string Repo => "https://github.com/lizvik/ffxiv_visland";
     internal static string HelpMessage => "Opens the Gathering Menu\n" +
         $"/{Name} moveto <X> <Y> <Z> → move to raw coordinates\n" +
         $"/{Name} movedir <X> <Y> <Z> → move this many units over (relative to player facing)\n" +
@@ -32,29 +32,51 @@ public sealed class Plugin : IDalamudPlugin {
 
     private readonly WindowSystem _windowSystem = new("visland");
 
+    private bool _disposed;
+    private bool _uiBound;
+    private bool _commandBound;
+
     public unsafe Plugin(IDalamudPluginInterface dalamud) {
-        var dir = dalamud.ConfigDirectory;
-        if (!dir.Exists)
-            dir.Create();
+        try {
+            var dir = dalamud.ConfigDirectory;
+            if (!dir.Exists)
+                dir.Create();
 
-        Service.Init(dalamud, this);
+            Service.Init(dalamud, this);
 
-        P = this;
-        _windowSystem.Add(new GatherWindow(), new WorkshopWindow(), new GranaryWindow(), new PastureWindow(), new FarmWindow(), new ExportWindow());
+            P = this;
+            _windowSystem.Add(new GatherWindow(), new WorkshopWindow(), new GranaryWindow(), new PastureWindow(), new FarmWindow(), new ExportWindow());
 
-        Service.Interface.UiBuilder.Draw += OnDraw;
-        Service.CommandManager.AddHandler("/visland", new CommandInfo(OnCommand) { HelpMessage = HelpMessage });
-        Service.Interface.UiBuilder.OpenMainUi += OpenMainUi;
-        Service.Interface.UiBuilder.OpenConfigUi += OpenMainUi;
+            Service.Interface.UiBuilder.Draw += OnDraw;
+            Service.Interface.UiBuilder.OpenMainUi += OpenMainUi;
+            Service.Interface.UiBuilder.OpenConfigUi += OpenMainUi;
+            _uiBound = true;
+
+            Service.CommandManager.AddHandler("/visland", new CommandInfo(OnCommand) { HelpMessage = HelpMessage });
+            _commandBound = true;
+        }
+        catch {
+            Dispose();
+            throw;
+        }
     }
 
     public void Dispose() {
-        Service.CommandManager.RemoveHandler("/visland");
-        Service.Interface.UiBuilder.OpenMainUi -= OpenMainUi;
-        Service.Interface.UiBuilder.OpenConfigUi -= OpenMainUi;
-        Service.Interface.UiBuilder.Draw -= OnDraw;
+        if (_disposed) return;
+        _disposed = true;
+        if (_commandBound) {
+            _commandBound = false;
+            Service.CommandManager?.RemoveHandler("/visland");
+        }
+        if (_uiBound && Service.Interface != null) {
+            _uiBound = false;
+            Service.Interface.UiBuilder.OpenMainUi -= OpenMainUi;
+            Service.Interface.UiBuilder.OpenConfigUi -= OpenMainUi;
+            Service.Interface.UiBuilder.Draw -= OnDraw;
+        }
         _windowSystem.Dispose();
         Service.Dispose();
+        P = null!;
     }
 
     private void OnDraw() => _windowSystem.Draw();
@@ -128,10 +150,19 @@ public sealed class Plugin : IDalamudPlugin {
     internal void MoveToCommand(string[] args, bool relativeToPlayer) {
         if (!CommandArguments.TryParsePosition(args, out var offset))
             throw new ArgumentException(Localization.GetText(LocalizationKeys.Gathering.InvalidCoordinates));
-        var originActor = relativeToPlayer ? Service.ObjectTable.LocalPlayer : null;
-        var origin = originActor?.Position ?? new();
+        Vector3 destination;
+        if (relativeToPlayer) {
+            var player = Service.ObjectTable.LocalPlayer ?? throw new InvalidOperationException("Local player is not available.");
+            var cos = MathF.Cos(player.Rotation);
+            var sin = MathF.Sin(player.Rotation);
+            var rotated = new Vector3(offset.X * cos + offset.Z * sin, offset.Y, -offset.X * sin + offset.Z * cos);
+            destination = player.Position + rotated;
+        }
+        else {
+            destination = offset;
+        }
         var route = new GatherRouteDB.Route { Name = "Temporary", Waypoints = [] };
-        route.Waypoints.Add(new() { Position = origin + offset, Radius = 0.5f, InteractWithName = "", InteractWithOID = 0 });
+        route.Waypoints.Add(new() { Position = destination, Radius = 0.5f, InteractWithName = "", InteractWithOID = 0 });
         Service.RouteExec.Start(route, 0, false, false);
     }
 

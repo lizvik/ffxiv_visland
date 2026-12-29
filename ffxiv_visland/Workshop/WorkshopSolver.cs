@@ -146,7 +146,7 @@ public class WorkshopSolver {
         var l2 = l.Theme[1].Value.RowId;
         var r1 = r.Theme[0].Value.RowId;
         var r2 = r.Theme[1].Value.RowId;
-        return l1 == r1 || l1 == r2 || l2 != 0 && (l2 == r1 || l2 == r2);
+        return l1 != 0 && (l1 == r1 || l1 == r2) || l2 != 0 && (l2 == r1 || l2 == r2);
     }
 
     public static IEnumerable<MJICraftworksObject> Linked(MJICraftworksObject obj, int duration) => MJICraftworksObject.Get()!.Where(o => o.CraftingTime == duration && WorkshopUtils.IsRecipeUnlocked(o) && IsLinked(o, obj));

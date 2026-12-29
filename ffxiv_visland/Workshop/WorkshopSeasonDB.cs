@@ -2,6 +2,7 @@ using Lumina.Excel.Sheets;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -88,7 +89,7 @@ public class WorkshopSeasonDB {
         RangeEnd = range[1];
         CycleLength = root["cycleLength"]?.Value<int>() ?? (RangeEnd - RangeStart + 1);
         AnchorSeason = root["anchorSeason"]?.Value<int>() ?? RangeEnd;
-        AnchorStart = DateTime.Parse(root["anchorStart"]?.Value<string>() ?? "2026-07-07").Date;
+        AnchorStart = DateTime.Parse(root["anchorStart"]?.Value<string>() ?? "2026-07-07", CultureInfo.InvariantCulture).Date;
 
         var seasons = (JObject)root["seasons"]!;
         foreach (var prop in seasons.Properties()) {

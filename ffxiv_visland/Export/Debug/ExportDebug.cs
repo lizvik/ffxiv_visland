@@ -9,14 +9,20 @@ public unsafe class ExportDebug {
 
     public void Draw() {
         var agent = AgentMJIDisposeShop.Instance();
-        foreach (var n1 in _tree.Node($"Agent: {(nint)agent:X}", agent == null && agent->Data != null)) {
+        foreach (var n1 in _tree.Node($"Agent: {(nint)agent:X}", agent == null || agent->Data == null)) {
             var opHandler = *(AgentInterface**)((nint)agent + 0x18); // it's really an atkeventlistener pointer, but atkeventlistener in CS doesn't define vfuncs...
-            _tree.LeafNode($"OpHandler: {(nint)opHandler:X}, vtable=+{(nint)opHandler->AtkEventInterface.VirtualTable - Service.SigScanner.Module.BaseAddress:X}, obj={*(nint*)((nint)opHandler + 0x10):X}");
+            if (opHandler != null)
+                _tree.LeafNode($"OpHandler: {(nint)opHandler:X}, vtable=+{(nint)opHandler->AtkEventInterface.VirtualTable - Service.SigScanner.Module.BaseAddress:X}, obj={*(nint*)((nint)opHandler + 0x10):X}");
+            else
+                _tree.LeafNode("OpHandler: 0");
             _tree.LeafNode($"Unk2C: {agent->Data->u2C}");
             _tree.LeafNode($"Init: stage={agent->Data->InitializationState}, data-init={agent->Data->DataInitialized}, dirty={agent->Data->AddonDirty}");
             _tree.LeafNode($"Currency 0: {agent->Data->CurrencyItemIds[0]} '{Item.GetRow(agent->Data->CurrencyItemIds[0])?.Name}': {agent->Data->CurrencyCounts[0]}/{agent->Data->CurrencyStackSizes[0]}");
             _tree.LeafNode($"Currency 1: {agent->Data->CurrencyItemIds[1]} '{Item.GetRow(agent->Data->CurrencyItemIds[1])?.Name}': {agent->Data->CurrencyCounts[1]}/{agent->Data->CurrencyStackSizes[1]}");
-            _tree.LeafNode($"Cur category: {agent->Data->CurSelectedCategory} '{agent->Data->CategoryNames.AsSpan()[agent->Data->CurSelectedCategory]}'");
+            var catNames = agent->Data->CategoryNames.AsSpan();
+            var curCat = agent->Data->CurSelectedCategory;
+            var curCatName = curCat >= 0 && curCat < catNames.Length ? catNames[curCat].ToString() : "?";
+            _tree.LeafNode($"Cur category: {curCat} '{curCatName}'");
             _tree.LeafNode($"Cur ship item: {agent->Data->CurShipItemIndex} qty={agent->Data->CurShipQuantity}");
             _tree.LeafNode($"Cur ship bulk: limit={agent->Data->CurBulkShiptLimit} stage={agent->Data->CurBulkShipCheckStage}");
 
@@ -29,7 +35,8 @@ public unsafe class ExportDebug {
             for (var i = 0; i < AgentMJIDisposeShop.AgentData.NumCategories; ++i) {
                 foreach (var n2 in _tree.Node($"Category {agent->Data->CategoryNames.AsSpan()[i]}: {agent->Data->PerCategoryItems[i].LongCount} items")) {
                     foreach (var item in agent->Data->PerCategoryItems[i].AsSpan()) {
-                        _tree.LeafNode($"{item.Value->ItemIndex}: {item.Value->ItemId} '{item.Value->Name}' count={item.Value->CountInInventory}");
+                        if (item.Value != null)
+                            _tree.LeafNode($"{item.Value->ItemIndex}: {item.Value->ItemId} '{item.Value->Name}' count={item.Value->CountInInventory}");
                     }
                 }
             }

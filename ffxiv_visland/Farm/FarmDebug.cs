@@ -10,6 +10,7 @@ public unsafe class FarmDebug {
 
     public void Draw() {
         var mgr = MJIManager.Instance();
+        if (mgr != null)
         foreach (var n1 in _tree.Node($"State: level={mgr->IslandState.Farm.Level}, htc={mgr->IslandState.Farm.HoursToCompletion}, uc={mgr->IslandState.Farm.UnderConstruction}, efc={mgr->IslandState.Farm.EligibleForCare}", mgr->FarmState == null)) {
             _tree.LeafNode($"Expected total yield: {mgr->FarmState->ExpectedTotalYield}");
             _tree.LeafNode($"Layout state: {mgr->FarmState->LayoutInitialized} {mgr->FarmState->ReactionEventObjectRowId}");
@@ -32,11 +33,15 @@ public unsafe class FarmDebug {
         var agent = AgentMJIFarmManagement.Instance();
         foreach (var n1 in _tree.Node($"Agent: {(nint)agent:X}", agent == null)) {
             _tree.LeafNode($"Delay show: {agent->DelayShow}");
-            _tree.LeafNode($"OpHandler: {(nint)agent->OpHandler:X}, vtable=+{(nint)agent->OpHandler->VirtualTable - Service.SigScanner.Module.BaseAddress:X}");
+            if (agent->OpHandler != null)
+                _tree.LeafNode($"OpHandler: {(nint)agent->OpHandler:X}, vtable=+{(nint)agent->OpHandler->VirtualTable - Service.SigScanner.Module.BaseAddress:X}");
+            else
+                _tree.LeafNode("OpHandler: 0");
             _tree.LeafNode($"Cur ctx menu: row={agent->CurContextMenuRow}, op={agent->CurContextOpType}");
             _tree.LeafNode($"Total yield: avail={agent->TotalAvailableYield}, expected={agent->ExpectedTotalAvailableYield}");
-            foreach (var n2 in _tree.Node($"Slots: {agent->NumSlots}", agent->NumSlots == 0)) {
-                for (var i = 0; i < agent->NumSlots; ++i) {
+            var numSlots = System.Math.Min(agent->NumSlots, agent->Slots.Length);
+            foreach (var n2 in _tree.Node($"Slots: {agent->NumSlots}", numSlots == 0)) {
+                for (var i = 0; i < numSlots; ++i) {
                     ref var slot = ref agent->Slots[i];
                     foreach (var n3 in _tree.Node($"{i}: {slot.YieldName}")) {
                         _tree.LeafNode($"Seed: {slot.SeedItemId} '{slot.SeedName}' have={slot.SeedInventoryCount}");

@@ -87,27 +87,30 @@ public class Service {
         => ChatGui.PrintError(Localization.GetText(LocalizationKeys.Common.OperationTimedOut));
 
     public static void Dispose() {
-        try {
-            RareAnimalCapture?.Dispose();
-            RouteExec?.Dispose();
-            Navmesh?.Dispose();
-            TaskManager?.Abort();
-            TaskManager?.Dispose();
-            Config?.Dispose();
+        DisposeSafe(() => Visland?.Dispose(), nameof(Visland));
+        Visland = null!;
+        DisposeSafe(() => RareAnimalCapture?.Dispose(), nameof(RareAnimalCapture));
+        RareAnimalCapture = null!;
+        DisposeSafe(() => RouteExec?.Dispose(), nameof(RouteExec));
+        RouteExec = null!;
+        DisposeSafe(() => Navmesh?.Dispose(), nameof(Navmesh));
+        Navmesh = null!;
+        DisposeSafe(() => { TaskManager?.Abort(); TaskManager?.Dispose(); }, nameof(TaskManager));
+        TaskManager = null!;
+        DisposeSafe(() => Config?.Dispose(), nameof(Config));
+        Config = null!;
+        if (_clibInitialized) {
+            _clibInitialized = false;
+            DisposeSafe(CLibMain.Dispose, nameof(CLibMain));
         }
-        finally {
-            try {
-                if (_clibInitialized) {
-                    _clibInitialized = false;
-                    CLibMain.Dispose();
-                }
-            }
-            finally {
-                if (_ecommonsInitialized) {
-                    _ecommonsInitialized = false;
-                    ECommonsMain.Dispose();
-                }
-            }
+        if (_ecommonsInitialized) {
+            _ecommonsInitialized = false;
+            DisposeSafe(ECommonsMain.Dispose, nameof(ECommonsMain));
         }
+    }
+
+    private static void DisposeSafe(Action dispose, string name) {
+        try { dispose(); }
+        catch (Exception ex) { Log?.Error(ex, $"Error disposing {name}"); }
     }
 }

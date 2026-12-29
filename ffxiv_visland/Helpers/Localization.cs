@@ -38,7 +38,12 @@ public static class Localization {
     }
 
     public static string GetText(string resourceKey) {
-        var languageCode = Service.Config.Get<LanguageConfig>().LanguageCode;
+        var languageCode = SystemLanguageCode;
+        try {
+            if (Service.Config != null)
+                languageCode = Service.Config.Get<LanguageConfig>().LanguageCode;
+        }
+        catch (KeyNotFoundException) { }
         var useSimplifiedChinese = languageCode == SimplifiedChineseLanguageCode
             || (languageCode == SystemLanguageCode && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh");
         if (useSimplifiedChinese && _simplifiedChineseTranslations.TryGetValue(resourceKey, out var translatedText)

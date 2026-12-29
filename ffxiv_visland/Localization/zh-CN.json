@@ -203,8 +203,6 @@
   "RareAnimals.FlightRequired": "需要飞行到达",
   "RareAnimals.ToolCount": "简易：{0} | 精制：{1}",
   "RareAnimals.Unknown": "未知",
-  "RareAnimals.Available": "满足出现条件",
-  "RareAnimals.Unavailable": "未到出现条件",
   "RareAnimals.Map": "地图",
   "RareAnimals.Capture": "捕捉",
   "RareAnimals.Stop": "停止捕捉",

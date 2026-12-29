@@ -36,8 +36,6 @@ public static class LocalizationKeys {
         public const string FlightRequired = "RareAnimals.FlightRequired";
         public const string ToolCount = "RareAnimals.ToolCount";
         public const string Unknown = "RareAnimals.Unknown";
-        public const string Available = "RareAnimals.Available";
-        public const string Unavailable = "RareAnimals.Unavailable";
         public const string Map = "RareAnimals.Map";
         public const string Capture = "RareAnimals.Capture";
         public const string Stop = "RareAnimals.Stop";

@@ -7,14 +7,18 @@ using System.Text.RegularExpressions;
 
 namespace visland.Workshop;
 
-internal unsafe class ClipboardParser(ExcelSheet<MJICraftworksObject> craftSheet, List<string> botNames) {
-    public WorkshopSolver.Recs ParseRecs(string str, int cycleInProgress) {
+internal unsafe class ClipboardParser(ExcelSheet<MJICraftworksObject> craftSheet, Dictionary<uint, string> botNames) {
+    public WorkshopSolver.Recs ParseRecs(string? str, int cycleInProgress) {
         var result = new WorkshopSolver.Recs();
+        if (string.IsNullOrWhiteSpace(str))
+            return result;
 
         var curRec = new WorkshopSolver.DayRec();
         var nextSlot = 24;
         var curCycle = 0;
-        foreach (var l in str.Split('\n', '\r')) {
+        foreach (var raw in str.Split('\n', '\r')) {
+            var l = raw.Trim();
+            if (l.Length == 0) continue;
             if (TryParseCycleStart(l, out var cycle)) {
                 result.Add(curCycle > 0 ? curCycle : cycle - 1, curRec);
                 curRec = new();
@@ -44,11 +48,15 @@ internal unsafe class ClipboardParser(ExcelSheet<MJICraftworksObject> craftSheet
         return result;
     }
 
-    public List<WorkshopSolver.WorkshopRec> ParseRecOverrides(string str) {
+    public List<WorkshopSolver.WorkshopRec> ParseRecOverrides(string? str) {
         var result = new List<WorkshopSolver.WorkshopRec>();
+        if (string.IsNullOrWhiteSpace(str))
+            return result;
         var nextSlot = 24;
 
-        foreach (var l in str.Split('\n', '\r')) {
+        foreach (var raw in str.Split('\n', '\r')) {
+            var l = raw.Trim();
+            if (l.Length == 0) continue;
             if (l.StartsWith("Schedule #")) {
                 nextSlot = 24;
             }
@@ -69,21 +77,31 @@ internal unsafe class ClipboardParser(ExcelSheet<MJICraftworksObject> craftSheet
 
     private static bool TryParseCycleStart(string str, out int cycle) {
         if (str.StartsWith("Cycle "))
-            return int.TryParse(str.AsSpan(6, 1), out cycle);
+            return TryParseLeadingInt(str.AsSpan(6), out cycle);
         if (str.StartsWith("Season ") && str.IndexOf(", Cycle ") is var cycleStart && cycleStart > 0)
-            return int.TryParse(str.AsSpan(cycleStart + 8, 1), out cycle);
+            return TryParseLeadingInt(str.AsSpan(cycleStart + 8), out cycle);
         cycle = 0;
         return false;
     }
 
+    private static bool TryParseLeadingInt(ReadOnlySpan<char> span, out int value) {
+        var len = 0;
+        while (len < span.Length && char.IsAsciiDigit(span[len]))
+            ++len;
+        if (len > 0 && int.TryParse(span[..len], out value))
+            return true;
+        value = 0;
+        return false;
+    }
+
     private MJICraftworksObject? TryParseItem(string line) {
-        var matchingRows = botNames.Select((n, i) => (n, i)).Where(t => !string.IsNullOrEmpty(t.n) && IsMatch(line, t.n)).ToList();
+        var matchingRows = botNames.Where(kv => !string.IsNullOrEmpty(kv.Value) && IsMatch(line, kv.Value)).ToList();
         if (matchingRows.Count > 1) {
-            matchingRows = [.. matchingRows.OrderByDescending(t => MatchingScore(t.n, line))];
-            Service.Log.Info($"Row '{line}' matches {matchingRows.Count} items: {string.Join(", ", matchingRows.Select(r => r.n))}\n" +
+            matchingRows = [.. matchingRows.OrderByDescending(kv => MatchingScore(kv.Value, line))];
+            Service.Log.Info($"Row '{line}' matches {matchingRows.Count} items: {string.Join(", ", matchingRows.Select(r => r.Value))}\n" +
                 "First one is most likely the correct match. Please report if this is wrong.");
         }
-        return matchingRows.Count > 0 ? craftSheet.GetRow((uint)matchingRows.First().i) : null;
+        return matchingRows.Count > 0 && craftSheet.TryGetRow(matchingRows[0].Key, out var row) ? row : null;
     }
 
     private static bool IsMatch(string x, string y) => Regex.IsMatch(x, $@"\b{Regex.Escape(y)}\b");

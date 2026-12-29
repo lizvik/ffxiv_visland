@@ -248,10 +248,8 @@ public class GatherWindow : Window {
         if (RapidImportEnabled) {
             try {
                 var text = ImGui.GetClipboardText();
-                if (text != "") {
-                    TryImport(RouteDB);
+                if (!string.IsNullOrEmpty(text) && TryImport(RouteDB))
                     ImGui.SetClipboardText("");
-                }
             }
             catch (Exception e) {
                 Service.Log.Error(e, "Rapid import failed");
@@ -433,6 +431,7 @@ public class GatherWindow : Window {
         ImGui.InputFloat(Localization.GetLabel(LocalizationKeys.Gathering.Radius, "Radius"), ref radius);
         ImGui.SameLine();
         if (ImGui.Button(Localization.GetLabel(LocalizationKeys.Common.ApplyAll, "Radius"))) {
+            radius = float.IsFinite(radius) ? Math.Clamp(radius, 0, 100) : 0;
             route?.Waypoints.ForEach(x => x.Radius = radius);
             RouteDB.NotifyModified();
         }
@@ -453,8 +452,10 @@ public class GatherWindow : Window {
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(Localization.GetText(LocalizationKeys.Gathering.SetPositionToCurrent));
 
-        if (ImGui.InputFloat(Localization.GetLabel(LocalizationKeys.Gathering.RadiusYalms, "Radius (yalms)"), ref wp.Radius))
+        if (ImGui.InputFloat(Localization.GetLabel(LocalizationKeys.Gathering.RadiusYalms, "Radius (yalms)"), ref wp.Radius)) {
+            wp.Radius = float.IsFinite(wp.Radius) ? Math.Clamp(wp.Radius, 0, 100) : 0;
             RouteDB.NotifyModified();
+        }
 
         if (ImGuiEx.IconButton(FontAwesomeIcon.UserPlus)) {
             if (wp.InteractWithOID == default) {
@@ -467,8 +468,11 @@ public class GatherWindow : Window {
                     RouteDB.NotifyModified();
                 }
             }
-            else
+            else {
                 wp.InteractWithOID = default;
+                wp.InteractWithName = "";
+                RouteDB.NotifyModified();
+            }
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(Localization.GetText(LocalizationKeys.Gathering.AddRemoveTargetFromWaypoint));
         ImGui.SameLine();
@@ -559,14 +563,23 @@ public class GatherWindow : Window {
 
         if (ImGui.MenuItem(Localization.GetLabel(r.Waypoints[i].InteractWithOID != default ? LocalizationKeys.Gathering.SwapToNormalWaypoint : LocalizationKeys.Gathering.SwapToInteractWaypoint, r.Waypoints[i].InteractWithOID != default ? "Swap to normal waypoint" : "Swap to interact waypoint"))) {
             _postDraw.Add(() => {
-                r.Waypoints[i].InteractWithOID = r.Waypoints[i].InteractWithOID != default ? default : target?.BaseId ?? default;
-                RouteDB.NotifyModified();
+                if (i >= 0 && i < r.Waypoints.Count) {
+                    if (r.Waypoints[i].InteractWithOID != default) {
+                        r.Waypoints[i].InteractWithOID = default;
+                        r.Waypoints[i].InteractWithName = "";
+                    }
+                    else if (target != null) {
+                        r.Waypoints[i].InteractWithOID = target.BaseId;
+                        r.Waypoints[i].InteractWithName = target.Name.ToString().ToLower();
+                    }
+                    RouteDB.NotifyModified();
+                }
             });
         }
 
         if (ImGui.MenuItem(Localization.GetLabel(LocalizationKeys.Gathering.InsertStepAbove, "Insert step above"))) {
             _postDraw.Add(() => {
-                if (i > 0 && i < r.Waypoints.Count) {
+                if (i >= 0 && i < r.Waypoints.Count) {
                     if (Exec.SourceRoute == r)
                         Exec.Finish();
                     if (Service.ObjectTable.LocalPlayer != null) {
@@ -578,7 +591,7 @@ public class GatherWindow : Window {
         }
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) {
             _postDraw.Add(() => {
-                if (i > 0 && i < r.Waypoints.Count) {
+                if (i >= 0 && i < r.Waypoints.Count) {
                     if (Exec.SourceRoute == r)
                         Exec.Finish();
                     if (target != null) {
@@ -591,7 +604,7 @@ public class GatherWindow : Window {
 
         if (ImGui.MenuItem(Localization.GetLabel(LocalizationKeys.Gathering.InsertStepBelow, "Insert step below"))) {
             _postDraw.Add(() => {
-                if (i > 0 && i < r.Waypoints.Count) {
+                if (i >= 0 && i < r.Waypoints.Count) {
                     if (Exec.SourceRoute == r)
                         Exec.Finish();
                     if (Service.ObjectTable.LocalPlayer != null) {
@@ -603,7 +616,7 @@ public class GatherWindow : Window {
         }
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) {
             _postDraw.Add(() => {
-                if (i > 0 && i < r.Waypoints.Count) {
+                if (i >= 0 && i < r.Waypoints.Count) {
                     if (Exec.SourceRoute == r)
                         Exec.Finish();
                     if (target != null) {

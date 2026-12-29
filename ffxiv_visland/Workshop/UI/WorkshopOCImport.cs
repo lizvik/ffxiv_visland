@@ -20,7 +20,7 @@ public unsafe class WorkshopOCImport {
     private readonly WorkshopConfig _config;
     private readonly WorkshopSeasonDB _seasonDB;
     private readonly ExcelSheet<MJICraftworksObject> _craftSheet;
-    private readonly List<string> _botNames;
+    private readonly Dictionary<uint, string> _botNames;
     private readonly ClipboardParser _parser;
     private readonly ScheduleApplier _applier = new();
     private readonly FavourReader _favourReader;
@@ -31,7 +31,8 @@ public unsafe class WorkshopOCImport {
         _config = Service.Config.Get<WorkshopConfig>();
         _seasonDB = new WorkshopSeasonDB();
         _craftSheet = MJICraftworksObject.Get();
-        _botNames = [.. _craftSheet.Select(r => OSCHandler.OfficialNameToBotName(Item.GetRow(r.Item.RowId)!.Value.WithLanguage(ClientLanguage.English).Name.ExtractText()))];
+        _botNames = _craftSheet.ToDictionary(r => r.RowId, r => Item.GetRow(r.Item.RowId) is { } item
+            ? OSCHandler.OfficialNameToBotName(item.WithLanguage(ClientLanguage.English).Name.ExtractText()) : string.Empty);
         _parser = new(_craftSheet, _botNames);
         _favourReader = new(_botNames);
     }
@@ -128,8 +129,10 @@ public unsafe class WorkshopOCImport {
 
     public void ImportRecsFromClipboard(bool silent) {
         try {
-            var data = AgentMJICraftSchedule.Instance()->Data;
-            var parsed = _parser.ParseRecs(ImGui.GetClipboardText(), data->CycleInProgress);
+            var agent = AgentMJICraftSchedule.Instance();
+            if (agent == null || agent->Data == null)
+                throw new InvalidOperationException("Workshop schedule data is not available.");
+            var parsed = _parser.ParseRecs(ImGui.GetClipboardText(), agent->Data->CycleInProgress);
             Recommendations = RecalculateUnlockedRecipes(parsed, notify: !silent);
             _loadedSeason = 0;
             _loadedNextWeek = false;
@@ -171,7 +174,7 @@ public unsafe class WorkshopOCImport {
         Recommendations = favours == null || _config.FavourMode == FavourMode.None
             ? baseRecs
             : FavourIntegration.Apply(baseRecs, _config.FavourMode, favours.Value, _craftSheet, _seasonDB.RestCycles(season),
-                nextWeek ? 0 : agent->Data->CycleInProgress + 1, nextWeek ? 0 : agent->Data->HourSinceCycleStart);
+                nextWeek ? 0 : agent->Data->CycleInProgress + 1, nextWeek ? 0 : agent->Data->HourSinceCycleStart, nextWeek);
         _loadedSeason = season;
         _loadedNextWeek = nextWeek;
         Service.Log.Info($"Loaded workshop season {season} (favour mode {_config.FavourMode})");
@@ -185,8 +188,14 @@ public unsafe class WorkshopOCImport {
         foreach ((var c, var r) in Recommendations.Enumerate()) {
             ImGuiEx.TextV($"Cycle {c}:");
             ImGui.SameLine();
-            if (ImGui.Button($"Set on Active Cycle##{c}"))
-                _applier.ApplyRecommendationToCurrentCycle(r);
+            if (ImGui.Button($"Set on Active Cycle##{c}")) {
+                try {
+                    _applier.ApplyRecommendationToCurrentCycle(r);
+                }
+                catch (Exception ex) {
+                    ReportError($"Error: {ex.Message}");
+                }
+            }
 
             var workshops = r.Enumerate(maxWorkshops, _applier.IgnoreFourthWorkshop).ToArray();
             if (workshops.Length == 0) continue;
@@ -212,7 +221,7 @@ public unsafe class WorkshopOCImport {
                             ImGui.Image(Service.TextureProvider.GetFromGameIcon(new GameIconLookup(craftworkItemIcon)).GetWrapOrEmpty().Handle, iconSizeVec, Vector2.Zero, Vector2.One);
 
                             ImGui.TableNextColumn();
-                            ImGui.TextUnformatted(_botNames[(int)rec.CraftObjectId]);
+                            ImGui.TextUnformatted(_botNames.GetValueOrDefault(rec.CraftObjectId, $"#{rec.CraftObjectId}"));
                         }
                     }
                 }
@@ -233,11 +242,21 @@ public unsafe class WorkshopOCImport {
     }
 
     private void OverrideSideRecsLastWorkshopSolver(bool nextWeek) {
-        _favourReader.EnsureDemandFavoursAvailable(Service.TaskManager);
-        Service.TaskManager.Enqueue(() => {
-            OverrideSideRecsLastWorkshop(_favourReader.SolveRecOverrides(nextWeek));
-            return true;
-        });
+        try {
+            _favourReader.EnsureDemandFavoursAvailable(Service.TaskManager);
+            Service.TaskManager.Enqueue(() => {
+                try {
+                    OverrideSideRecsLastWorkshop(_favourReader.SolveRecOverrides(nextWeek));
+                }
+                catch (Exception ex) {
+                    ReportError($"Error: {ex.Message}");
+                }
+                return true;
+            });
+        }
+        catch (Exception ex) {
+            ReportError($"Error: {ex.Message}");
+        }
     }
 
     private void OverrideSideRecsLastWorkshop(List<WorkshopSolver.WorkshopRec> overrides) {
@@ -264,11 +283,21 @@ public unsafe class WorkshopOCImport {
     }
 
     private void OverrideSideRecsAsapSolver(bool nextWeek) {
-        _favourReader.EnsureDemandFavoursAvailable(Service.TaskManager);
-        Service.TaskManager.Enqueue(() => {
-            OverrideSideRecsAsap(_favourReader.SolveRecOverrides(nextWeek));
-            return true;
-        });
+        try {
+            _favourReader.EnsureDemandFavoursAvailable(Service.TaskManager);
+            Service.TaskManager.Enqueue(() => {
+                try {
+                    OverrideSideRecsAsap(_favourReader.SolveRecOverrides(nextWeek));
+                }
+                catch (Exception ex) {
+                    ReportError($"Error: {ex.Message}");
+                }
+                return true;
+            });
+        }
+        catch (Exception ex) {
+            ReportError($"Error: {ex.Message}");
+        }
     }
 
     private void OverrideSideRecsAsap(List<WorkshopSolver.WorkshopRec> overrides) {

@@ -35,17 +35,17 @@ public static unsafe class Player {
     public static bool InWater => Service.Condition[ConditionFlag.Swimming] || Service.Condition[ConditionFlag.Diving];
     public static float SprintRemainingTime => Status.FirstOrDefault(s => s.StatusId == 50)?.RemainingTime ?? 0;
     public static bool StellarSprinting => Status.Any(x => x.StatusId == 4398);
-    public static float AnimationLock => ActionManager.Instance()->AnimationLock;
+    public static float AnimationLock => ActionManager.Instance() is var am && am != null ? am->AnimationLock : 0;
     public static bool InGatheringAnimation => Service.Condition[ConditionFlag.ExecutingGatheringAction];
     public static uint Gp => Service.ObjectTable.LocalPlayer?.CurrentGp ?? 0;
     public static uint MaxGp => Service.ObjectTable.LocalPlayer?.MaxGp ?? 0;
-    public static int Gathering => PlayerState.Instance()->Attributes[72];
-    public static int Perception => PlayerState.Instance()->Attributes[73];
+    public static int Gathering => PlayerState.Instance() is var ps && ps != null ? ps->Attributes[72] : 0;
+    public static int Perception => PlayerState.Instance() is var ps && ps != null ? ps->Attributes[73] : 0;
     public static bool IsOnIsland => MJIManager.Instance() != null && MJIManager.Instance()->IsPlayerInSanctuary;
 
     public static float DistanceTo(Vector3 pos) => Object == null ? float.MaxValue : Vector3.Distance(Object.Position, pos);
 
-    public static bool IsMountUnlocked(uint id) => id != 0 && PlayerState.Instance()->IsMountUnlocked(id);
+    public static bool IsMountUnlocked(uint id) => id != 0 && PlayerState.Instance() is var ps && ps != null && ps->IsMountUnlocked(id);
     public static void Mount(uint id = 0) {
         if (IsMountUnlocked(id))
             ExecuteActionSafe(ActionType.Mount, id);
@@ -76,6 +76,7 @@ public static unsafe class Player {
     public static bool SwitchJob(uint classJobId) {
         if (Job == classJobId) return true;
         var gearsets = RaptureGearsetModule.Instance();
+        if (gearsets == null) return false;
         foreach (ref var gs in gearsets->Entries) {
             if (!gearsets->IsValidGearset(gs.Id)) continue;
             if (gs.ClassJob == classJobId) {
@@ -86,11 +87,14 @@ public static unsafe class Player {
         return false;
     }
 
-    public static int JobLevel(uint classJobId) => Service.PlayerState.GetClassJobLevel(ClassJob.GetRow(classJobId)!.Value);
+    public static int JobLevel(uint classJobId) => ClassJob.GetRow(classJobId) is { } job ? Service.PlayerState.GetClassJobLevel(job) : 0;
 
     private static void ExecuteActionSafe(ActionType type, uint id, uint extraParam = 0) {
-        if (_action.Throttle("action", 500))
-            ActionManager.Instance()->UseAction(type, id, extraParam: extraParam);
+        if (_action.Throttle("action", 500)) {
+            var manager = ActionManager.Instance();
+            if (manager != null)
+                manager->UseAction(type, id, extraParam: extraParam);
+        }
     }
 
     private static readonly EzThrottler<string> _action = new();

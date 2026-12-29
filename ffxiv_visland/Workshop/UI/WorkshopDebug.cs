@@ -35,7 +35,8 @@ public unsafe class WorkshopDebug {
         var curWeek = WorkshopUtils.CurrentWeek();
         _tree.LeafNode($"Current week: #{curWeek.index}, started at {curWeek.startTime}");
 
-        var ad = AgentMJICraftSchedule.Instance()->Data;
+        var agent = AgentMJICraftSchedule.Instance();
+        var ad = agent != null ? agent->Data : null;
         var sheet = MJICraftworksObject.Get(Dalamud.Game.ClientLanguage.English);
         foreach (var na in _tree.Node($"Agent data: {(nint)ad:X}", ad == null)) {
             _tree.LeafNode($"updatestate={ad->UpdateState}, level={ad->IslandLevel}");
@@ -66,10 +67,12 @@ public unsafe class WorkshopDebug {
                 }
             }
             foreach (var n in _tree.Node("Crafts per theme", ad->ThemeNames.LongCount == 0)) {
-                for (var j = 0; j < (int)ad->ThemeNames.LongCount; ++j) {
+                var themeCount = Math.Min((int)ad->ThemeNames.LongCount, ad->UnlockedObjectsPerTheme.Length);
+                for (var j = 0; j < themeCount; ++j) {
                     foreach (var nn in _tree.Node(ad->ThemeNames.AsSpan()[j].ToString(), ad->UnlockedObjectsPerTheme[j].LongCount == 0)) {
                         foreach (ref readonly var item in ad->UnlockedObjectsPerTheme[j].AsSpan()) {
-                            _tree.LeafNode($"id={item.Value->CraftObjectId} ({sheet.GetRow(item.Value->CraftObjectId).Item.Value.Name})");
+                            if (item.Value != null)
+                                _tree.LeafNode($"id={item.Value->CraftObjectId} ({sheet.GetRow(item.Value->CraftObjectId).Item.Value.Name})");
                         }
                     }
                 }
@@ -103,6 +106,10 @@ public unsafe class WorkshopDebug {
         }
 
         var mji = MJIManager.Instance();
+        if (mji == null) {
+            _tree.LeafNode("MJIManager: null");
+            return;
+        }
         _tree.LeafNode($"Popularity: dirty={mji->DemandDirty}, req={mji->RequestDemandType} obj={mji->RequestDemandCraftId}");
         if (!mji->DemandDirty) {
             DrawPopularity("Curr", mji->CurrentPopularity);
@@ -134,8 +141,10 @@ public unsafe class WorkshopDebug {
                     InitFavoursFromGame(6, mji->NextPopularity);
             }
 
-            if (ImGui.Button(Localization.GetLabel(LocalizationKeys.Workshop.Solve, "Solve!")))
-                _favourSolution = new(_favourState);
+            if (ImGui.Button(Localization.GetLabel(LocalizationKeys.Workshop.Solve, "Solve!"))) {
+                try { _favourSolution = new(_favourState); }
+                catch (Exception ex) { Service.ChatGui.PrintError($"Favour solver failed: {ex.Message}"); }
+            }
 
             if (_favourSolution != null) {
                 _tree.LeafNode($"Plan: {_favourSolution.Plan}");
@@ -161,8 +170,9 @@ public unsafe class WorkshopDebug {
     }
 
     private void DrawWorkshopSchedule(ref AgentMJICraftSchedule.WorkshopData w, string tag) {
-        foreach (var n in _tree.Node($"{tag}: {w.NumScheduleEntries} entries, {w.NumEfficientCrafts} eff, {w.UsedTimeSlots:X} used", w.NumScheduleEntries == 0)) {
-            for (var j = 0; j < w.NumScheduleEntries; ++j) {
+        var count = Math.Min(w.NumScheduleEntries, w.EntryData.Length);
+        foreach (var n in _tree.Node($"{tag}: {w.NumScheduleEntries} entries, {w.NumEfficientCrafts} eff, {w.UsedTimeSlots:X} used", count == 0)) {
+            for (var j = 0; j < count; ++j) {
                 ref var e = ref w.EntryData[j];
                 _tree.LeafNode($"Item {j}: {e.CraftObjectId} ({MJICraftworksObject.GetRow(e.CraftObjectId)?.Item.Value.Name}), flags={e.Flags} startslot={e.StartingSlot}, dur={e.Duration}, started={e.Started}, efficient={e.Efficient}");
             }
@@ -171,13 +181,14 @@ public unsafe class WorkshopDebug {
 
     private void DrawMaterialAlloc(ref AgentMJICraftSchedule.MaterialAllocationEntry entry) {
         _tree.LeafNode($"index={entry.EntryIndex} unk={entry.uDC}");
-        for (var i = 0; i < 109; ++i)
+        for (var i = 0; i < entry.UsedAmounts.Length; ++i)
             if (entry.UsedAmounts[i] != 0)
                 _tree.LeafNode($"{MJIItemPouch.GetRow((uint)i)?.Item.Value.Name} = {entry.UsedAmounts[i]}");
     }
 
     private void DrawPopularity(string tag, byte index) {
-        var pop = MJICraftworksPopularity.GetRow(index)!;
+        var pop = MJICraftworksPopularity.GetRow(index);
+        if (!pop.HasValue) return;
         foreach (var np in _tree.Node($"{tag} popularity={index}")) {
             _tree.LeafNodes(MJICraftworksObject.Get().Where(o => o.RowId > 0), o => {
                 if (o.RowId < pop.Value.Popularity.Count)
@@ -189,7 +200,9 @@ public unsafe class WorkshopDebug {
     }
 
     private void DrawFavourState(int offset, string tag) {
-        var f = MJIManager.Instance()->FavorState;
+        var mji = MJIManager.Instance();
+        var f = mji != null ? mji->FavorState : null;
+        if (f == null) return;
         foreach (var n in _tree.Node($"{tag} favour state")) {
             for (var i = 0; i < 3; ++i) {
                 var idx = f->CraftObjectIds[i + offset];
@@ -207,7 +220,9 @@ public unsafe class WorkshopDebug {
     }
 
     private void InitFavoursFromGame(int offset, int pop) {
-        var state = MJIManager.Instance()->FavorState;
+        var mji = MJIManager.Instance();
+        var state = mji != null ? mji->FavorState : null;
+        if (state == null) return;
         for (var i = 0; i < 3; ++i) {
             _favourState.CraftObjectIds[i] = state->CraftObjectIds[i + offset];
             _favourState.CompletedCounts[i] = state->NumDelivered[i + offset] + state->NumScheduled[i + offset];

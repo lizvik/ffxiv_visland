@@ -9,7 +9,7 @@ using visland.Helpers;
 
 namespace visland.Workshop;
 
-internal unsafe class FavourReader(List<string> botNames) {
+internal unsafe class FavourReader(Dictionary<uint, string> botNames) {
     public WorkshopSolver.FavourState ReadFavourState(bool nextWeek, bool includeScheduled = true) {
         var mji = RequireManager();
         var favour = mji->FavorState;
@@ -40,8 +40,8 @@ internal unsafe class FavourReader(List<string> botNames) {
         for (var i = 0; i < 3; ++i) {
             var id = state->CraftObjectIds[offset + i];
             var name = MJICraftworksObject.GetRow(id)?.WithLanguage(Language.English).Item.Value.Name ?? string.Empty;
-            if (!name.IsEmpty && id < botNames.Count)
-                res += $" favor{i + 1}:{botNames[(int)id].Replace("\'", "")}";
+            if (!name.IsEmpty && botNames.TryGetValue(id, out var botName))
+                res += $" favor{i + 1}:{botName.Replace("\'", "")}";
         }
         return res;
     }
@@ -58,7 +58,9 @@ internal unsafe class FavourReader(List<string> botNames) {
         if (manager->DemandDirty || manager->FavorState == null || manager->FavorState->UpdateState != 2) {
             WorkshopUtils.RequestDemandFavours();
             tasks.Enqueue(() => {
-                var current = RequireManager();
+                var current = MJIManager.Instance();
+                if (current == null || !current->IsPlayerInSanctuary)
+                    return true;
                 return !current->DemandDirty && current->FavorState != null && current->FavorState->UpdateState == 2;
             }, "Wait for workshop demand and favours");
         }

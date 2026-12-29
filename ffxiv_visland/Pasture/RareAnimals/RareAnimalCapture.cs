@@ -103,8 +103,10 @@ internal sealed unsafe class RareAnimalCapture : IDisposable {
         return true;
     }
 
-    internal static Lumina.Excel.Sheets.Map? TerritoryTypeMap()
-        => Lumina.Excel.Sheets.TerritoryType.GetRow(RareAnimalCatalog.Territory)?.Map.Value;
+    internal static Lumina.Excel.Sheets.Map? TerritoryTypeMap() {
+        var row = Lumina.Excel.Sheets.TerritoryType.GetRow(RareAnimalCatalog.Territory);
+        return row.HasValue && row.Value.Map.IsValid ? row.Value.Map.Value : null;
+    }
 
     private void Approach(Vector3 destination) {
         _readyGate.Reset();
@@ -155,7 +157,10 @@ internal sealed unsafe class RareAnimalCapture : IDisposable {
         }
         if (_route != null) {
             _route = null;
-            if (Player.DistanceTo(_destination) > 4) { Stop(R.Cancelled); return; }
+            if (Player.DistanceTo(_destination) > 4) {
+                Stop(_animal.Definition.Cave ? R.CaveNavigationUnavailable : R.CaptureError);
+                return;
+            }
         }
         var awaitingNavigation = _approaches == 0;
         if (!awaitingNavigation && (Player.Mounted || _dismount.Active)) {
@@ -219,8 +224,10 @@ internal sealed unsafe class RareAnimalCapture : IDisposable {
             return;
         }
         if (_attempts >= 10) { Stop(R.Failed); return; }
+        var targetSystem = TargetSystem.Instance();
+        if (targetSystem == null || live.Address == nint.Zero) return;
         Service.TargetManager.Target = live;
-        TargetSystem.Instance()->OpenObjectInteraction((NativeObject*)live.Address);
+        targetSystem->OpenObjectInteraction((NativeObject*)live.Address);
         ++_attempts;
         _nextActionAt = now + 3000;
         StatusKey = R.Capturing;

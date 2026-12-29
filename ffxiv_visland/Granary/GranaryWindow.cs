@@ -19,7 +19,7 @@ unsafe class GranaryWindow : UIAttachedWindow {
     public override void PreOpenCheck() {
         base.PreOpenCheck();
         var agent = AgentMJIGatheringHouse.Instance();
-        IsOpen &= agent != null && agent->Data != null && agent->Data->Initialized;
+        IsOpen &= agent != null && agent->Data != null && agent->Data->Initialized && agent->GranariesState != null;
     }
 
     public override void Draw() {
@@ -36,15 +36,18 @@ unsafe class GranaryWindow : UIAttachedWindow {
     }
 
     public override void OnOpen() {
-        if (_config.Reassign != GranaryConfig.UpdateStrategy.Manual) {
-            uint reassignMask = 0;
-            for (var i = 0; i < 2; ++i)
-                if (TryAutoCollect(i) && GranaryUtils.GetGranaryState(i)->RemainingDays < 7)
+        uint reassignMask = 0;
+        for (var i = 0; i < 2; ++i) {
+            var collected = TryAutoCollect(i);
+            if (_config.Reassign != GranaryConfig.UpdateStrategy.Manual && collected) {
+                var state = GranaryUtils.GetGranaryState(i);
+                if (state != null && state->RemainingDays < 7)
                     reassignMask |= 1u << i;
-
-            if (reassignMask != 0)
-                ReassignImpl(reassignMask);
+            }
         }
+
+        if (reassignMask != 0)
+            ReassignImpl(reassignMask);
     }
 
     private unsafe void DrawMain() {
@@ -90,10 +93,12 @@ unsafe class GranaryWindow : UIAttachedWindow {
 
                 for (var i = 0; i < 2; ++i) {
                     ImGui.TableNextColumn();
-                    var curDest = GranaryUtils.GetGranaryState(i)->ActiveExpeditionId;
-                    var curDays = GranaryUtils.GetGranaryState(i)->RemainingDays;
+                    var state = GranaryUtils.GetGranaryState(i);
+                    if (state == null) continue;
+                    var curDest = state->ActiveExpeditionId;
+                    var curDays = state->RemainingDays;
                     var maxDays = (byte)Math.Min(7, curDays + GranaryUtils.MaxDays());
-                    using (ImRaii.Disabled(collectStates[i] != CollectResult.NothingToCollect || curDest == e->ExpeditionId && curDays == maxDays))
+                    using (ImRaii.Disabled(collectStates[i] != CollectResult.NothingToCollect || maxDays == 0 || (curDest == e->ExpeditionId && curDays == maxDays)))
                         if (ImGui.Button(Localization.GetLabel(curDest == e->ExpeditionId ? LocalizationKeys.Granary.Max : LocalizationKeys.Granary.Reassign, curDest == e->ExpeditionId ? "Max" : "Reassign") + $"_{i}_{e->ExpeditionId}"))
                             GranaryUtils.SelectExpedition((byte)i, e->ExpeditionId, maxDays);
                 }
@@ -130,9 +135,14 @@ unsafe class GranaryWindow : UIAttachedWindow {
     }
 
     private void ReassignImpl(uint allowedMask) {
-        byte[] currentDestinations = [GranaryUtils.GetGranaryState(0)->ActiveExpeditionId, GranaryUtils.GetGranaryState(1)->ActiveExpeditionId];
-        byte[] newDestinations = [currentDestinations[0], currentDestinations[1]];
         var agent = AgentMJIGatheringHouse.Instance();
+        var state0 = GranaryUtils.GetGranaryState(0);
+        var state1 = GranaryUtils.GetGranaryState(1);
+        if (agent == null || agent->Data == null || state0 == null || state1 == null)
+            return;
+
+        byte[] currentDestinations = [state0->ActiveExpeditionId, state1->ActiveExpeditionId];
+        byte[] newDestinations = [currentDestinations[0], currentDestinations[1]];
         if (_config.Reassign is GranaryConfig.UpdateStrategy.BestDifferent or GranaryConfig.UpdateStrategy.BestSame) {
             List<(byte id, int count)> destinations = [];
             for (var e = agent->Data->Expeditions.First; e != agent->Data->Expeditions.Last; ++e)
@@ -148,15 +158,20 @@ unsafe class GranaryWindow : UIAttachedWindow {
             }
         }
 
-        var max = GranaryUtils.MaxDays();
+        var remainingBudgetDays = GranaryUtils.MaxDays();
         for (var i = 0; i < 2; ++i) {
             if ((allowedMask & (1u << i)) == 0)
                 continue; // this granary can't be reassigned
-            var curDays = GranaryUtils.GetGranaryState(i)->RemainingDays;
-            var newDays = (byte)Math.Min(7, curDays + max);
-            if (currentDestinations[i] == newDestinations[i] && curDays == newDays)
-                continue; // this is the best already
+            var state = GranaryUtils.GetGranaryState(i);
+            if (state == null || newDestinations[i] == 0)
+                continue;
+            var curDays = state->RemainingDays;
+            var newDays = (byte)Math.Min(7, curDays + remainingBudgetDays);
+            if (newDays == 0 || (currentDestinations[i] == newDestinations[i] && curDays == newDays))
+                continue; // this is the best already or cannot afford any days
+            var addedDays = Math.Max(0, newDays - curDays);
             GranaryUtils.SelectExpedition((byte)i, newDestinations[i], newDays);
+            remainingBudgetDays = Math.Max(0, remainingBudgetDays - addedDays);
         }
     }
 }

@@ -63,12 +63,15 @@ unsafe class ExportWindow : UIAttachedWindow {
 
     private void AutoExport() {
         try {
-            var data = AgentMJIDisposeShop.Instance()->Data;
+            var agent = AgentMJIDisposeShop.Instance();
+            if (agent == null || agent->Data == null)
+                return;
+            var data = agent->Data;
             int seafarerCowries = data->CurrencyCounts[0], islanderCowries = data->CurrencyCounts[1];
-            AutoExportCategory(0, _config.NormalLimit, ref seafarerCowries, ref islanderCowries);
-            AutoExportCategory(1, _config.GranaryLimit, ref seafarerCowries, ref islanderCowries);
-            AutoExportCategory(2, _config.FarmLimit, ref seafarerCowries, ref islanderCowries);
-            AutoExportCategory(3, _config.PastureLimit, ref seafarerCowries, ref islanderCowries);
+            AutoExportCategory(0, Math.Clamp(_config.NormalLimit, 0, 999), ref seafarerCowries, ref islanderCowries);
+            AutoExportCategory(1, Math.Clamp(_config.GranaryLimit, 0, 999), ref seafarerCowries, ref islanderCowries);
+            AutoExportCategory(2, Math.Clamp(_config.FarmLimit, 0, 999), ref seafarerCowries, ref islanderCowries);
+            AutoExportCategory(3, Math.Clamp(_config.PastureLimit, 0, 999), ref seafarerCowries, ref islanderCowries);
         }
         catch (Exception ex) {
             Service.Log.Error($"Error: {ex}");
@@ -80,6 +83,8 @@ unsafe class ExportWindow : UIAttachedWindow {
         if (limit >= 999)
             return;
         var agent = AgentMJIDisposeShop.Instance();
+        if (agent == null || agent->Data == null)
+            return;
         var data = agent->Data;
         List<AtkValue> args =
         [
@@ -88,6 +93,8 @@ unsafe class ExportWindow : UIAttachedWindow {
         ];
         var numItems = 0;
         foreach (var item in data->PerCategoryItems[category].AsSpan()) {
+            if (item.Value == null)
+                continue;
             var count = Utils.NumItems(item.Value->ItemId);
             if (count <= limit)
                 continue;
@@ -110,11 +117,15 @@ unsafe class ExportWindow : UIAttachedWindow {
             if (++numItems > 64)
                 throw new Exception($"Too many items to export, please report this as a bug!");
         }
+        if (numItems == 0)
+            return;
+
         var argsSpan = CollectionsMarshal.AsSpan(args);
         argsSpan[0].Int = numItems;
 
         Service.Log.Info($"Exporting {numItems} items above {limit} limit...");
         var listener = *(AgentInterface**)((nint)agent + 0x18);
-        Utils.SynthesizeEvent(listener, 0, argsSpan);
+        if (listener != null)
+            Utils.SynthesizeEvent(listener, 0, argsSpan);
     }
 }

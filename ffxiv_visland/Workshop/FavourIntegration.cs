@@ -21,8 +21,8 @@ public enum FavourMode {
 public static class FavourIntegration {
     public static readonly int[] FavourTargets = [8, 6, 8]; // 4h / 6h / 8h
 
-    public static WorkshopSolver.Recs Apply(WorkshopSolver.Recs baseRecs, FavourMode mode, WorkshopSolver.FavourState favours, ExcelSheet<MJICraftworksObject> sheet, IEnumerable<int>? ocRestCycles = null, int currentCycle = 0, int currentHour = 0) {
-        baseRecs = WorkshopUtils.RecalculateRecipes(baseRecs);
+    public static WorkshopSolver.Recs Apply(WorkshopSolver.Recs baseRecs, FavourMode mode, WorkshopSolver.FavourState favours, ExcelSheet<MJICraftworksObject> sheet, IEnumerable<int>? ocRestCycles = null, int currentCycle = 0, int currentHour = 0, bool nextWeek = false) {
+        baseRecs = WorkshopUtils.RecalculateRecipes(baseRecs, nextWeek);
         if (mode == FavourMode.None)
             return Clone(baseRecs);
 
@@ -69,13 +69,35 @@ public static class FavourIntegration {
 
         // Full-day replacements must not overwrite a cycle that is already in progress.
         var replaceableDays = days.Where(d => d.Key != currentCycle || currentHour == 0).ToDictionary(d => d.Key, d => d.Value);
-        var planned = mode switch {
-            FavourMode.ReplaceWorkshop4 => PlaceOnWorkshop4(replaceableDays, favourDays, maxWorkshops),
-            FavourMode.MinMax or FavourMode.MinMaxFreeRestDay
-                => PlaceMinMax(replaceableDays, favourDays, favours.Popularity, sheet, freeRestCycle),
-            _ => ToRecs(days),
-        };
-        foreach (var (cycle, day) in planned.Enumerate()) allDays[cycle] = day;
+        if (mode == FavourMode.ReplaceWorkshop4) {
+            var planned = PlaceOnWorkshop4(replaceableDays, favourDays, maxWorkshops);
+            foreach (var (cycle, day) in planned.Enumerate()) allDays[cycle] = day;
+            return ToRecs(allDays);
+        }
+
+        var lockedCycles = new Dictionary<int, HashSet<int>>();
+        var pending = favourDays;
+        for (var pass = 0; pass < 3 && pending.Count > 0; ++pass) {
+            PlaceMinMax(replaceableDays, pending, favours.Popularity, sheet, freeRestCycle, maxWorkshops, lockedCycles);
+            foreach (var (cycle, day) in replaceableDays)
+                allDays[cycle] = day;
+
+            var actualCredited = (int[])favours.CompletedCounts.Clone();
+            foreach (var (cycle, day) in allDays.Where(d => d.Key >= currentCycle))
+                foreach (var workshop in day.Enumerate(maxWorkshops))
+                    CreditWorkshop(workshop.rec, favours.CraftObjectIds, actualCredited, sheet,
+                        cycle == currentCycle ? currentHour : 0);
+            if (NeedsMet(actualCredited))
+                break;
+
+            try {
+                pending = new WorkshopSolverFavourSheet(CloneFavourState(favours, actualCredited)).Recs;
+            }
+            catch (Exception ex) {
+                Service.Log.Error($"Favour sheet follow-up solver failed: {ex.Message}");
+                break;
+            }
+        }
         return ToRecs(allDays);
     }
 
@@ -95,57 +117,90 @@ public static class FavourIntegration {
         return ToRecs(days);
     }
 
-    private static WorkshopSolver.Recs PlaceMinMax(Dictionary<int, WorkshopSolver.DayRec> days, List<WorkshopSolver.WorkshopRec> favourDays, WorkshopSolver.Popularity popularity, ExcelSheet<MJICraftworksObject> sheet, int freeRestCycle) {
+    private static void PlaceMinMax(Dictionary<int, WorkshopSolver.DayRec> days, List<WorkshopSolver.WorkshopRec> favourDays, WorkshopSolver.Popularity popularity, ExcelSheet<MJICraftworksObject> sheet, int freeRestCycle, int maxWorkshops, Dictionary<int, HashSet<int>> lockedSlots) {
+        if (maxWorkshops <= 0)
+            return;
         var remaining = new Queue<WorkshopSolver.WorkshopRec>(favourDays.Select(CloneWorkshop));
 
-        // Freed rest day: dump as many favour workshops as possible.
+        HashSet<int> GetLocked(int cycle) {
+            if (!lockedSlots.TryGetValue(cycle, out var set)) {
+                set = [];
+                lockedSlots[cycle] = set;
+            }
+            return set;
+        }
+
+        // Freed rest day: dump as many favour workshops as possible up to maxWorkshops.
         if (freeRestCycle != 0 && days.TryGetValue(freeRestCycle, out var freeDay)) {
-            freeDay.Workshops.Clear();
-            while (remaining.Count > 0 && freeDay.Workshops.Count < 4)
+            var locked = GetLocked(freeRestCycle);
+            if (locked.Count == 0)
+                freeDay.Workshops.Clear();
+            while (remaining.Count > 0 && freeDay.Workshops.Count < maxWorkshops) {
+                var idx = freeDay.Workshops.Count;
                 freeDay.Workshops.Add(remaining.Dequeue());
+                locked.Add(idx);
+            }
         }
 
-        // Workshop 4 on other days, lowest estimated value first.
-        foreach (var cycle in days.Keys.OrderBy(c => EstimateDayValue(days[c], popularity, sheet))) {
-            if (remaining.Count == 0)
-                break;
-            if (cycle == freeRestCycle)
-                continue;
-            var day = days[cycle];
-            EnsureWorkshopSlots(day, 2);
-            day.Workshops[^1] = remaining.Dequeue();
-        }
-
-        // Grow to 3 then 4 distinct workshop schedules on low-value days (keeps main + prior overrides).
-        foreach (var targetCount in new[] { 3, 4 }) {
-            foreach (var cycle in days.Keys.OrderBy(c => EstimateDayValue(days[c], popularity, sheet))) {
+        // Last workshop slot on other days, lowest estimated value first (when >= 2 workshops).
+        if (maxWorkshops >= 2) {
+            foreach (var cycle in days.Keys.OrderBy(c => EstimateDayValue(days[c], popularity, sheet, maxWorkshops))) {
                 if (remaining.Count == 0)
                     break;
                 if (cycle == freeRestCycle)
                     continue;
                 var day = days[cycle];
-                if (day.Workshops.Count == 0)
-                    day.Workshops.Add(new());
-                if (day.Workshops.Count < targetCount)
-                    day.Workshops.Add(remaining.Dequeue());
+                var locked = GetLocked(cycle);
+                if (day.Workshops.Count < 2) {
+                    EnsureWorkshopSlots(day, 2);
+                    day.Workshops[1] = remaining.Dequeue();
+                    locked.Add(1);
+                }
+                else if (!locked.Contains(day.Workshops.Count - 1)) {
+                    var idx = day.Workshops.Count - 1;
+                    day.Workshops[idx] = remaining.Dequeue();
+                    locked.Add(idx);
+                }
+            }
+
+            // Grow up to maxWorkshops distinct workshop schedules on low-value days (keeps main + prior overrides).
+            for (var targetCount = 3; targetCount <= maxWorkshops; ++targetCount) {
+                foreach (var cycle in days.Keys.OrderBy(c => EstimateDayValue(days[c], popularity, sheet, maxWorkshops))) {
+                    if (remaining.Count == 0)
+                        break;
+                    if (cycle == freeRestCycle)
+                        continue;
+                    var day = days[cycle];
+                    if (day.Workshops.Count == 0)
+                        day.Workshops.Add(new());
+                    if (day.Workshops.Count < targetCount) {
+                        var idx = day.Workshops.Count;
+                        day.Workshops.Add(remaining.Dequeue());
+                        GetLocked(cycle).Add(idx);
+                    }
+                }
             }
         }
 
-        // Last resort: whole-day favour overwrite on lowest-value days.
-        foreach (var cycle in days.Keys.OrderBy(c => EstimateDayValue(days[c], popularity, sheet))) {
+        // Last resort: replace the remaining base schedule at slot 0 without wiping already-placed favour slots.
+        foreach (var cycle in days.Keys.OrderBy(c => EstimateDayValue(days[c], popularity, sheet, maxWorkshops))) {
             if (remaining.Count == 0)
                 break;
             if (cycle == freeRestCycle)
                 continue;
+            var locked = GetLocked(cycle);
+            if (locked.Contains(0))
+                continue;
             var day = days[cycle];
-            day.Workshops.Clear();
-            day.Workshops.Add(remaining.Dequeue());
+            if (day.Workshops.Count == 0)
+                day.Workshops.Add(remaining.Dequeue());
+            else
+                day.Workshops[0] = remaining.Dequeue();
+            locked.Add(0);
         }
 
         if (remaining.Count > 0)
             Service.Log.Warning($"Favour min-max could not fully fit remaining favour day(s): {remaining.Count} left");
-
-        return ToRecs(days);
     }
 
     private static void TrySubstitutions(WorkshopSolver.DayRec day, uint[] favourIds, int[] complete, ExcelSheet<MJICraftworksObject> sheet, int maxWorkshops, int minStartingHour = 0) {
@@ -223,8 +278,8 @@ public static class FavourIntegration {
         }
     }
 
-    private static float EstimateDayValue(WorkshopSolver.DayRec day, WorkshopSolver.Popularity pop, ExcelSheet<MJICraftworksObject> sheet)
-        => day.Workshops.Sum(w => EstimateWorkshopValue(w, pop, sheet));
+    private static float EstimateDayValue(WorkshopSolver.DayRec day, WorkshopSolver.Popularity pop, ExcelSheet<MJICraftworksObject> sheet, int maxWorkshops)
+        => day.Enumerate(maxWorkshops).Sum(w => EstimateWorkshopValue(w.rec, pop, sheet));
 
     private static float EstimateWorkshopValue(WorkshopSolver.WorkshopRec workshop, WorkshopSolver.Popularity pop, ExcelSheet<MJICraftworksObject> sheet) {
         float total = 0;

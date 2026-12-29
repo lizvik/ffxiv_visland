@@ -79,6 +79,7 @@ public class GatherRouteExec : IDisposable {
             Service.ChatGui.PrintError(Localization.GetText(LocalizationKeys.Gathering.IslandRouteRequired));
             return;
         }
+        route.Waypoints.RemoveAll(x => x.IsPhantom);
         if (waypoint < 0 || waypoint >= route.Waypoints.Count)
             return;
         if (!Service.Navmesh.IsEnabled) {
@@ -92,7 +93,6 @@ public class GatherRouteExec : IDisposable {
         // Preserve recorded order for every entry point; navigation only optimizes travel to the next waypoint.
         CurrentState = State.None;
         CurrentRoute = route;
-        route.Waypoints.RemoveAll(x => x.IsPhantom);
         CurrentWaypoint = waypoint;
         ContinueToNext = continueToNext;
         Loop = loopAtEnd;
@@ -335,7 +335,13 @@ public class GatherRouteExec : IDisposable {
             return;
         }
 
-        if (!Waiting && wp.WaitTimeET != default && wp.WaitTimeET != (Utils.EorzeanHour(), Utils.EorzeanMinute()).ToVec2()) return;
+        if (!Waiting && wp.WaitTimeET != default) {
+            var targetHour = (int)wp.WaitTimeET.X;
+            var targetMinute = (int)wp.WaitTimeET.Y;
+            if (targetHour is >= 0 and <= 23 && targetMinute is >= 0 and <= 59
+                && (Utils.EorzeanHour() != targetHour || Utils.EorzeanMinute() != targetMinute))
+                return;
+        }
 
         if (!Waiting && wp.WaitTimeMs != default) {
             WaitUntil = Environment.TickCount64 + wp.WaitTimeMs;
@@ -357,13 +363,6 @@ public class GatherRouteExec : IDisposable {
             else
                 Finish();
         }
-    }
-
-    private bool NodeExists(Vector3 nodePos) {
-        if (Vector3.DistanceSquared(Player.Position, nodePos) < 100)
-            if (Service.ObjectTable.FirstOrDefault(x => x?.Position == nodePos, null) != null)
-                return true;
-        return false;
     }
 
     private bool EnsureDismounted() {
@@ -421,7 +420,8 @@ public class GatherRouteExec : IDisposable {
             return null;
 
         foreach (var obj in Service.ObjectTable.Where(o => o.BaseId == wp.InteractWithOID && (o.Position - wp.Position).LengthSquared() < 1))
-            return obj.IsTargetable ? (GameObject*)obj.Address : null;
+            if (obj.IsTargetable)
+                return (GameObject*)obj.Address;
         return null;
     }
 

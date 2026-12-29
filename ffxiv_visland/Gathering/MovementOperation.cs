@@ -11,9 +11,6 @@ internal sealed class MovementOperation(Action stopNavigation, Action<List<Vecto
     Func<Vector3, bool, bool> requestPath) {
     public NavigationStuckDetector Stuck { get; } = new();
     public JumpRecovery Jump { get; } = new();
-    public MovementDetourPlanner Detour { get; } = new();
-    public GroundShortcut Shortcut { get; } = new();
-    public GroundShortcut OffMesh { get; } = new();
     public bool Requested;
     public long RequestedAt;
     public bool Active { get; private set; }
@@ -102,10 +99,7 @@ internal sealed class MovementOperation(Action stopNavigation, Action<List<Vecto
 
     private void Release() {
         // Invalidate calculations before stopping movement, so late results cannot restart it.
-        Detour.Reset();
         Jump.Reset();
-        Shortcut.Reset();
-        OffMesh.Reset();
         Suspend();
         StopNavigation();
     }

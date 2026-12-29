@@ -10,7 +10,8 @@ public unsafe class GranaryDebug {
     private readonly UITree _tree = new();
 
     public void Draw() {
-        var granary = MJIManager.Instance()->GranariesState;
+        var mgr = MJIManager.Instance();
+        var granary = mgr != null ? mgr->GranariesState : null;
         foreach (var n in _tree.Node($"Granaries state: {(nint)granary:X}")) {
             if (granary != null) {
                 DrawGranaryState(1, ref granary->Granary[0]);
@@ -71,7 +72,8 @@ public unsafe class GranaryDebug {
     }
 
     private unsafe void DrawGranaryState(int i, ref MJIGranaryState state) {
-        var expedition = state.RemainingDays > 0 ? $"{state.ActiveExpeditionId} ({MJIName.GetRow(state.ActiveExpeditionId + 1u)!.Value.Singular}) {state.RemainingDays}days" : "none";
+        var name = MJIName.GetRow(state.ActiveExpeditionId + 1u)?.Singular.ToString() ?? "?";
+        var expedition = state.RemainingDays > 0 ? $"{state.ActiveExpeditionId} ({name}) {state.RemainingDays}days" : "none";
         foreach (var _ in _tree.Node($"G{i}: {expedition}, finish-at={DateTimeOffset.FromUnixTimeSeconds(state.FinishTime)}")) {
             DrawGranaryItem("rare", state.RareResourcePouchId, state.RareResourceCount);
             for (var k = 0; k < 20; ++k)
@@ -82,8 +84,10 @@ public unsafe class GranaryDebug {
     private unsafe void DrawGranaryItem(string prompt, uint mjiPouchId, int count) {
         if (count <= 0)
             return;
-        var item = MJIItemPouch.GetRow(mjiPouchId)!.Value.Item;
+        if (MJIItemPouch.GetRow(mjiPouchId) is not { } pouch || !pouch.Item.IsValid)
+            return;
+        var item = pouch.Item;
         var avail = Utils.NumItems(item.RowId);
-        _tree.LeafNode($"[{prompt}] {mjiPouchId} {item.Value!.Name}: {avail}+{count}");
+        _tree.LeafNode($"[{prompt}] {mjiPouchId} {item.Value.Name}: {avail}+{count}");
     }
 }

@@ -73,9 +73,10 @@ public class NavmeshIPC : IDisposable {
     public void Dispose() {
         if (_disposed) return;
         _disposed = true;
+        Service.Framework.Update -= Update;
         Stop();
         _navigation.Dispose();
-        if (!IsDrainingSimpleMove) Service.Framework.Update -= Update;
+        _simpleMoveDrain.Reset();
     }
 
     internal void DrainSimpleMove(Func<bool> cleanupCompleted) {

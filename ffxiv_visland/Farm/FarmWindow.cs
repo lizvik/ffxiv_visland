@@ -1,4 +1,5 @@
 using ECommons.ImGuiMethods;
+using System;
 using Dalamud.Interface.Utility.Raii;
 using FFXIVClientStructs.FFXIV.Client.Game.MJI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -72,10 +73,12 @@ public unsafe class FarmWindow : UIAttachedWindow {
         else {
             bool canDismiss = false, canEntrust = false;
             var agent = AgentMJIFarmManagement.Instance();
-            for (var i = 0; i < agent->NumSlots; ++i) {
+            var numSlots = agent != null ? Math.Min(agent->NumSlots, agent->Slots.Length) : 0;
+            var cowries = Utils.NumCowries();
+            for (var i = 0; i < numSlots; ++i) {
                 var cared = agent->Slots[i].UnderCare;
                 canDismiss |= cared;
-                canEntrust |= !cared && agent->Slots[i].SeedItemId != 0;
+                canEntrust |= !cared && agent->Slots[i].SeedItemId != 0 && (agent->Slots[i].WasUnderCare || cowries >= 5);
             }
 
             using (ImRaii.Disabled(!canDismiss))
@@ -96,7 +99,8 @@ public unsafe class FarmWindow : UIAttachedWindow {
             ImGui.TableHeadersRow();
 
             var agent = AgentMJIFarmManagement.Instance();
-            for (var i = 0; i < agent->NumSlots; ++i) {
+            var numSlots = agent != null ? Math.Min(agent->NumSlots, agent->Slots.Length) : 0;
+            for (var i = 0; i < numSlots; ++i) {
                 ref var slot = ref agent->Slots[i];
                 var inventory = Utils.NumItems(slot.YieldItemId);
                 var overcap = inventory + slot.YieldAvailable > 999;
@@ -143,22 +147,26 @@ public unsafe class FarmWindow : UIAttachedWindow {
         var perCropYield = new int[MJICropSeed.Get().Count];
         for (var i = 0; i < 20; ++i) {
             var seed = mji->FarmState->SeedType[i];
-            if (seed != 0) {
+            if (seed != 0 && seed < perCropYield.Length) {
                 perCropYield[seed] += mji->FarmState->GardenerYield[i];
             }
         }
 
+        var haveNone = true;
         var anyOvercap = false;
         var allFull = true;
         for (var i = 1; i < perCropYield.Length; ++i) {
             if (perCropYield[i] == 0)
                 continue;
+            if (MJICropSeed.GetRow((uint)i) is not { } crop)
+                continue;
 
-            var inventory = Utils.NumItems(MJICropSeed.GetRow((uint)i)!.Value.Item.RowId);
+            haveNone = false;
+            var inventory = Utils.NumItems(crop.Item.RowId);
             allFull &= inventory >= 999;
             anyOvercap |= inventory + perCropYield[i] > 999;
         }
-        return allFull ? CollectResult.EverythingCapped : anyOvercap ? CollectResult.CanCollectWithOvercap : CollectResult.CanCollectSafely;
+        return haveNone ? CollectResult.NothingToCollect : allFull ? CollectResult.EverythingCapped : anyOvercap ? CollectResult.CanCollectWithOvercap : CollectResult.CanCollectSafely;
     }
 
     private void CollectOne(int slot, bool dismissAfter) {
@@ -212,11 +220,19 @@ public unsafe class FarmWindow : UIAttachedWindow {
         var mji = MJIManager.Instance();
         if (mji != null && mji->FarmState != null) {
             Service.Log.Info($"Entrusting all");
+            var seedItemIds = mji->FarmState->SeedItemIds.AsSpan();
+            var cowries = Utils.NumCowries();
             for (var i = 0; i < 20; ++i) {
                 var seed = mji->FarmState->SeedType[i];
-                if (seed != 0 && !mji->FarmState->FarmSlotFlags[i].HasFlag(FarmSlotFlags.UnderCare)) {
-                    mji->FarmState->Entrust((uint)i, mji->FarmState->SeedItemIds.AsSpan()[seed]);
-                }
+                var flags = mji->FarmState->FarmSlotFlags[i];
+                if (seed == 0 || seed >= seedItemIds.Length || flags.HasFlag(FarmSlotFlags.UnderCare))
+                    continue;
+                var free = flags.HasFlag(FarmSlotFlags.WasUnderCare);
+                if (!free && cowries < 5)
+                    continue;
+                mji->FarmState->Entrust((uint)i, seedItemIds[seed]);
+                if (!free)
+                    cowries -= 5;
             }
         }
     }

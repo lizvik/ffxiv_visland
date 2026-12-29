@@ -59,7 +59,6 @@ public class GatherRouteDB : Configuration.Node {
     public bool GatherModeOnStart = true;
     public bool StopOnInventoryFull;
 
-    public bool GroundShortcuts = true;
     public uint MountId;
     public float MountDistance = 20;
     public bool AllowFlight = true;
@@ -86,13 +85,13 @@ public class GatherRouteDB : Configuration.Node {
         MountId = (uint?)j["MountId"] ?? 0;
         MountDistance = Math.Clamp((float?)j["MountDistance"] ?? 20, 5, 100);
         AllowFlight = (bool?)j["AllowFlight"] ?? true;
-        GroundShortcuts = (bool?)j["GroundShortcuts"] ?? true;
         StopOnInventoryFull = (bool?)j["StopOnInventoryFull"] ?? (bool?)j["DisableOnErrors"] ?? false;
         GatherModeOnStart = (bool?)j["GatherModeOnStart"] ?? true;
-        DefaultWaypointRadius = (float?)j["DefaultWaypointRadius"] ?? 3;
-        DefaultInteractionRadius = (float?)j["DefaultInteractionRadius"] ?? 2;
-        // FlightDistance is obsolete: clib chooses ground travel or flight for mounted legs.
-        // OptimizeRoutes is obsolete: waypoint order is always preserved.
+        var defaultWpRadius = (float?)j["DefaultWaypointRadius"] ?? 3;
+        DefaultWaypointRadius = float.IsFinite(defaultWpRadius) ? Math.Clamp(defaultWpRadius, 0, 100) : 3;
+        var defaultInteractRadius = (float?)j["DefaultInteractionRadius"] ?? 2;
+        DefaultInteractionRadius = float.IsFinite(defaultInteractRadius) ? Math.Clamp(defaultInteractRadius, 0, 100) : 2;
+        // GroundShortcuts, FlightDistance, OptimizeRoutes are obsolete.
         // Intentionally ignore obsolete extras (Food, GlobalFood, ExtractMateria, RepairGear,
         // RepairPercent, Desynth, AutoRetainerIntegration) and legacy keys: Manual, GlobalManual, WasFlyingInManual,
         // LandDistance, PathFindCancellationTime, EmoteID, ActionID, ItemID, MobID, QuestID, ChatCommand, etc.
@@ -109,7 +108,6 @@ public class GatherRouteDB : Configuration.Node {
         }
         return new JObject {
             { "Routes", res },
-            { "GroundShortcuts", GroundShortcuts },
             { "MountId", MountId },
             { "MountDistance", MountDistance },
             { "AllowFlight", AllowFlight },
@@ -156,16 +154,18 @@ public class GatherRouteDB : Configuration.Node {
 
     public static List<Waypoint> LoadFromJSONWaypoints(JArray j) {
         List<Waypoint> res = [];
-        try {
-            foreach (var jwe in j) {
-                if (jwe is not JObject o)
-                    continue;
-
+        foreach (var jwe in j) {
+            if (jwe is not JObject o)
+                continue;
+            try {
                 // Parse known InteractionType values; map obsolete experimental values to None/Standard safely.
                 var interactionRaw = o["Interaction"]?.Value<string>();
                 var interaction = InteractionType.Standard;
                 if (!string.IsNullOrEmpty(interactionRaw) && (!Enum.TryParse(interactionRaw, out interaction) || !Enum.IsDefined(interaction)))
                     interaction = InteractionType.None;
+
+                var radius = o["Radius"]?.Value<float>() ?? 0;
+                if (!float.IsFinite(radius) || radius < 0) radius = 0;
 
                 res.Add(new Waypoint {
                     Position = new Vector3(
@@ -174,7 +174,7 @@ public class GatherRouteDB : Configuration.Node {
                         o["Z"]?.Value<float>() ?? 0
                     ),
                     ZoneID = o["ZoneID"]?.Value<uint>() ?? 0,
-                    Radius = o["Radius"]?.Value<float>() ?? 0,
+                    Radius = radius,
                     InteractWithName = o["InteractWithName"]?.Value<string>() ?? "",
                     Movement = Enum.TryParse<Movement>(o["Movement"]?.Value<string>(), out var movement) ? movement : Movement.Normal,
                     InteractWithOID = o["InteractWithOID"]?.Value<uint>() ?? 0,
@@ -192,13 +192,13 @@ public class GatherRouteDB : Configuration.Node {
                         o["WaitTimeET"]?["Y"]?.Value<float>() ?? 0
                     ),
                     WaitForCondition = Enum.TryParse<ConditionFlag>(o["WaitForCondition"]?.Value<string>(), out var condition) ? condition : ConditionFlag.None,
-                    Pathfind = o["Pathfind"]?.Value<bool>() ?? false,
+                    Pathfind = o["Pathfind"]?.Value<bool>() ?? true,
                     RouteName = o["RouteName"]?.Value<string>() ?? "",
                 });
             }
-        }
-        catch (Exception) {
-            Service.Log.Error("Failed to load waypoints from JSON.");
+            catch (Exception ex) {
+                Service.Log.Error(ex, "Failed to load a waypoint from JSON; skipping entry.");
+            }
         }
         return res;
     }
@@ -213,17 +213,22 @@ public class GatherRouteDB : Configuration.Node {
         return sort ? [.. groups.OrderBy(group => group.Length == 0).ThenBy(group => group)] : [.. groups];
     }
 
-    public static void TryImport(GatherRouteDB routeDB) {
+    public static bool TryImport(GatherRouteDB routeDB) {
         try {
             var data = ImGui.GetClipboardText();
+            if (string.IsNullOrWhiteSpace(data))
+                return false;
             (var isBase64, var json) = Utils.FromCompressedBase64(data);
             Route? import = null;
             if (isBase64)
                 import = JsonConvert.DeserializeObject<Route>(json);
             else if (Utils.IsJson(data))
                 import = JsonConvert.DeserializeObject<Route>(data);
-            if (import == null)
-                return;
+            if (import?.Waypoints == null)
+                return false;
+            import.Waypoints.RemoveAll(w => w == null);
+            import.Name ??= "";
+            import.Group ??= "";
 
             // Unknown / obsolete waypoint keys are ignored by Newtonsoft (MissingMemberHandling.Ignore).
             if (import.Waypoints.Any(x => x.Pathfind && !Service.Navmesh.IsEnabled))
@@ -231,33 +236,12 @@ public class GatherRouteDB : Configuration.Node {
 
             routeDB.Routes.Add(import);
             routeDB.NotifyModified();
+            return true;
         }
-        catch (JsonReaderException ex) {
+        catch (JsonException ex) {
             Service.ChatGui.PrintError($"Failed to import route: {ex.Message}");
             Service.Log.Error(ex, "Failed to import route");
+            return false;
         }
     }
-}
-
-public static class WaypointExtensions {
-    public static bool TryGetNextWaypoint(this GatherRouteDB.Waypoint waypoint, GatherRouteDB.Route route, bool loop, out GatherRouteDB.Waypoint? nextWaypoint) {
-        var index = route.Waypoints.IndexOf(waypoint);
-        if (index >= 0 && index < route.Waypoints.Count - 1) {
-            nextWaypoint = route.Waypoints[index + 1];
-            return true;
-        }
-        if (loop) {
-            nextWaypoint = route.Waypoints.First();
-            return true;
-        }
-        nextWaypoint = null;
-        return false;
-    }
-
-    public static void AddWaypointsAfter(this GatherRouteDB.Waypoint waypoint, GatherRouteDB.Route route, List<GatherRouteDB.Waypoint> waypoints) {
-        var index = route.Waypoints.IndexOf(waypoint);
-        route.Waypoints.InsertRange(index + 1, waypoints);
-    }
-
-    public static bool IsLast(this GatherRouteDB.Waypoint waypoint, GatherRouteDB.Route route) => waypoint.Equals(route.Waypoints.Last());
 }

@@ -12,6 +12,7 @@ public unsafe class PastureDebug {
 
     public void Draw() {
         var mgr = MJIManager.Instance();
+        if (mgr != null)
         foreach (var n1 in _tree.Node($"State: level={mgr->IslandState.Pasture.Level}, htc={mgr->IslandState.Pasture.HoursToCompletion}, uc={mgr->IslandState.Pasture.UnderConstruction}, efc={mgr->IslandState.Pasture.EligibleForCare}", mgr->PastureHandler == null)) {
             _tree.LeafNode($"PastureH = {(nint)mgr->PastureHandler:X}");
             foreach (var n2 in _tree.Node("Animal -> leavings")) {
@@ -51,7 +52,10 @@ public unsafe class PastureDebug {
 
         var agent = AgentMJIAnimalManagement.Instance();
         foreach (var n1 in _tree.Node($"Agent: {(nint)agent:X}", agent == null)) {
-            _tree.LeafNode($"OpHandler: {(nint)agent->OpHandler:X}, vtable=+{(nint)agent->OpHandler->VirtualTable - Service.SigScanner.Module.BaseAddress:X}, f10={*(nint*)((nint)agent->OpHandler + 0x10):X}");
+            if (agent->OpHandler != null)
+                _tree.LeafNode($"OpHandler: {(nint)agent->OpHandler:X}, vtable=+{(nint)agent->OpHandler->VirtualTable - Service.SigScanner.Module.BaseAddress:X}, f10={*(nint*)((nint)agent->OpHandler + 0x10):X}");
+            else
+                _tree.LeafNode("OpHandler: 0");
             _tree.LeafNode($"Dirtyness: data-ready={agent->DataInitialized}, need-update={agent->UpdateNeeded}");
             _tree.LeafNode($"Num pasture slots: {agent->NumPastureSlots}");
             _tree.LeafNode($"Cur ctx menu row: {agent->CurContextMenuRow}");
@@ -98,7 +102,8 @@ public unsafe class PastureDebug {
             }
             foreach (var n2 in _tree.Node($"Available food: {agent->EntrustAvailableFood.LongCount} items", agent->EntrustAvailableFood.LongCount == 0)) {
                 foreach (ref readonly var a in agent->EntrustAvailableFood.AsSpan()) {
-                    _tree.LeafNode($"{a.Value->ItemId} '{a.Value->Name}' cat={a.Value->CategoryId} #{a.Value->CountInInventory}");
+                    if (a.Value != null)
+                        _tree.LeafNode($"{a.Value->ItemId} '{a.Value->Name}' cat={a.Value->CategoryId} #{a.Value->CountInInventory}");
                 }
             }
         }

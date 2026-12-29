@@ -75,12 +75,16 @@ internal static class RareAnimalCatalog {
     ];
 
     public static IReadOnlyList<RareAnimal> Load() {
-        return Definitions.Select(def => {
+        var result = new List<RareAnimal>(Definitions.Length);
+        foreach (var def in Definitions) {
             var row = MJIAnimals.GetRow(def.Id);
-            if (!row.HasValue || row.Value.BNpcBase.RowId == 0 || row.Value.Size is < 1 or > 3)
-                throw new InvalidOperationException($"Unsupported MJIAnimals row {def.Id}");
-            return new RareAnimal(def, def.NameId, row.Value.BNpcBase.RowId,
-                (uint)row.Value.Icon, row.Value.Size);
-        }).ToArray();
+            if (!row.HasValue || row.Value.BNpcBase.RowId == 0 || row.Value.Size is < 1 or > 3) {
+                Service.Log.Warning($"Skipping unsupported MJIAnimals row {def.Id}");
+                continue;
+            }
+            result.Add(new RareAnimal(def, def.NameId, row.Value.BNpcBase.RowId,
+                (uint)row.Value.Icon, row.Value.Size));
+        }
+        return result;
     }
 }

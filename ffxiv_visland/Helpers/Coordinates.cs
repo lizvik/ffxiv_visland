@@ -22,7 +22,7 @@ internal class Coordinates {
         double distance = 0;
         foreach (var data in Aetheryte.Get()) {
             if (!data.IsAetheryte) continue;
-            if (data.Territory.Value.RowId == zoneID) {
+            if (data.Territory.RowId == zoneID) {
                 var mapMarker = MapMarker.FirstOrNull(m => m.DataType == 3 && m.DataKey.RowId == data.RowId);
                 if (mapMarker == null) {
                     Service.Log.Error($"Cannot find aetherytes position for {zoneID}#{data.PlaceName.Value.Name}");

@@ -22,7 +22,7 @@ internal sealed class MtrMovementBackend(MappingTheRealmIpc mtr) : IMovementBack
 
         _failure = null;
         var cts = new CancellationTokenSource();
-        _cts = cts;
+        Volatile.Write(ref _cts, cts);
 
         var territory = Player.Territory;
         var isDiving = Player.IsDiving;
@@ -76,7 +76,7 @@ internal sealed class MtrMovementBackend(MappingTheRealmIpc mtr) : IMovementBack
     }
 
     public void Cancel() {
-        var cts = _cts;
+        var cts = Volatile.Read(ref _cts);
         if (cts != null) {
             try { cts.Cancel(); }
             catch (ObjectDisposedException) { }

@@ -42,8 +42,9 @@ unsafe class WorkshopWindow : UIAttachedWindow {
     }
 
     public override void OnOpen() {
-        if (_config.AutoOpenNextDay) {
-            WorkshopUtils.SetCurrentCycle(AgentMJICraftSchedule.Instance()->Data->CycleInProgress + 1);
+        var agent = AgentMJICraftSchedule.Instance();
+        if (_config.AutoOpenNextDay && agent != null && agent->Data != null) {
+            WorkshopUtils.SetCurrentCycle(agent->Data->CycleInProgress + 1);
         }
         if (_config.FavourMode == FavourMode.MinMaxFreeRestDay)
             WorkshopUtils.VoidSecondRestThisWeek();

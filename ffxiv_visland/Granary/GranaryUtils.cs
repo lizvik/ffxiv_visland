@@ -15,7 +15,9 @@ public static unsafe class GranaryUtils {
 
     public static MJIGranaryState* GetGranaryState(int index) {
         var state = State();
-        return state != null ? (MJIGranaryState*)Unsafe.AsPointer(ref state->Granary[index]) : null;
+        if (state == null || index < 0 || index >= state->Granary.Length)
+            return null;
+        return (MJIGranaryState*)Unsafe.AsPointer(ref state->Granary[index]);
     }
 
     public static void Collect(int index) {
@@ -29,27 +31,41 @@ public static unsafe class GranaryUtils {
     // note: make sure to check that expedition is unlocked before calling this
     public static void SelectExpedition(byte granaryIndex, byte expeditionId, byte numDays) {
         var gstate = GetGranaryState(granaryIndex);
-        if (gstate != null) {
-            Service.Log.Info($"Selecting expedition {expeditionId} for {numDays} days at granary {granaryIndex}");
-            // set current agent fields to emulate user interactions, so that messages are correct
-            var confirm = CalculateConfirmation(gstate->ActiveExpeditionId, gstate->RemainingDays, expeditionId, numDays);
-            if (confirm == AgentMJIGatheringHouse.Confirmation.None) {
-                Service.Log.Info($"=> nothing to do, this is already active");
+        if (gstate == null || expeditionId == 0 || numDays == 0)
+            return;
+
+        Service.Log.Info($"Selecting expedition {expeditionId} for {numDays} days at granary {granaryIndex}");
+        // set current agent fields to emulate user interactions, so that messages are correct
+        var confirm = CalculateConfirmation(gstate->ActiveExpeditionId, gstate->RemainingDays, expeditionId, numDays);
+        if (confirm == AgentMJIGatheringHouse.Confirmation.None) {
+            Service.Log.Info($"=> nothing to do, this is already active");
+        }
+        else if (numDays - gstate->RemainingDays > MaxDays()) {
+            Service.Log.Info($"=> not enough cowries");
+        }
+        else {
+            var agent = AgentMJIGatheringHouse.Instance();
+            if (agent == null || agent->Data == null || agent->GranariesState == null)
+                return;
+            string? expeditionName = null;
+            for (var e = agent->Data->Expeditions.First; e != agent->Data->Expeditions.Last; ++e) {
+                if (e->ExpeditionId == expeditionId) {
+                    expeditionName = e->Name.ToString();
+                    break;
+                }
             }
-            else if (numDays - gstate->RemainingDays > MaxDays()) {
-                Service.Log.Info($"=> not enough cowries");
+            if (expeditionName == null) {
+                Service.Log.Warning($"=> unknown expedition id {expeditionId}");
+                return;
             }
-            else {
-                var agent = AgentMJIGatheringHouse.Instance();
-                agent->CurGranaryIndex = granaryIndex;
-                agent->CurActiveExpeditionId = gstate->ActiveExpeditionId;
-                agent->CurActiveDays = gstate->RemainingDays;
-                agent->CurHoveredExpeditionId = agent->CurSelectedExpeditionId = expeditionId;
-                agent->CurSelectedDays = numDays;
-                agent->CurExpeditionName.SetString(agent->Data->Expeditions[expeditionId].Name.ToString());
-                agent->ConfirmType = confirm;
-                agent->GranariesState->SelectExpeditionCommit(granaryIndex, expeditionId, numDays);
-            }
+            agent->CurGranaryIndex = granaryIndex;
+            agent->CurActiveExpeditionId = gstate->ActiveExpeditionId;
+            agent->CurActiveDays = gstate->RemainingDays;
+            agent->CurHoveredExpeditionId = agent->CurSelectedExpeditionId = expeditionId;
+            agent->CurSelectedDays = numDays;
+            agent->CurExpeditionName.SetString(expeditionName);
+            agent->ConfirmType = confirm;
+            agent->GranariesState->SelectExpeditionCommit(granaryIndex, expeditionId, numDays);
         }
     }
 
@@ -75,5 +91,5 @@ public static unsafe class GranaryUtils {
 
     public static int MaxDays() => Utils.NumCowries() / 50;
 
-    private static int ResourceInventory(uint pouchId) => Utils.NumItems(MJIItemPouch.GetRow(pouchId)!.Value.Item.RowId);
+    private static int ResourceInventory(uint pouchId) => MJIItemPouch.GetRow(pouchId) is { } pouch ? Utils.NumItems(pouch.Item.RowId) : 0;
 }

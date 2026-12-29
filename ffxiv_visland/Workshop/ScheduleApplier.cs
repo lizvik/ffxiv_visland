@@ -10,6 +10,8 @@ internal class ScheduleApplier {
     public bool IgnoreFourthWorkshop { get; set; }
 
     public unsafe int ApplyRecommendation(int cycle, WorkshopSolver.DayRec rec, int minStartingHour = 0) {
+        if (rec.Empty)
+            return 0;
         var recommendations = new WorkshopSolver.Recs();
         recommendations.Add(1, rec);
         rec = WorkshopUtils.RecalculateRecipes(recommendations, cycle >= 7).Schedules[0];
@@ -26,7 +28,10 @@ internal class ScheduleApplier {
     }
 
     public unsafe void ApplyRecommendationToCurrentCycle(WorkshopSolver.DayRec rec) {
-        var agentData = AgentMJICraftSchedule.Instance()->Data;
+        var agent = AgentMJICraftSchedule.Instance();
+        if (agent == null || agent->Data == null)
+            throw new InvalidOperationException("Workshop schedule data is not available.");
+        var agentData = agent->Data;
         var cycle = agentData->CycleDisplayed;
         var minHour = cycle == agentData->CycleInProgress ? agentData->HourSinceCycleStart : 0;
         ApplyRecommendation(cycle, rec, minHour);
@@ -35,7 +40,10 @@ internal class ScheduleApplier {
 
     public unsafe void ApplyRecommendations(WorkshopSolver.Recs recommendations, bool nextWeek) {
         recommendations = WorkshopUtils.RecalculateRecipes(recommendations, nextWeek);
-        var agentData = AgentMJICraftSchedule.Instance()->Data;
+        var agent = AgentMJICraftSchedule.Instance();
+        if (agent == null || agent->Data == null)
+            throw new InvalidOperationException("Workshop schedule data is not available.");
+        var agentData = agent->Data;
         var restDaysCount = BitOperations.PopCount(~recommendations.CyclesMask & 0x7F);
         if (recommendations.Schedules.Count + restDaysCount > 7)
             throw new Exception($"Too many days in recs: {recommendations.Schedules.Count} crafts + {restDaysCount} rest > 7");
@@ -78,7 +86,8 @@ internal class ScheduleApplier {
             }
 
             var changedRest = rest ^ currentRestCycles;
-            if ((changedRest & completedCycles) != 0) {
+            var protectedCycles = cycleInProgress >= 0 ? (1u << (cycleInProgress + 1)) - 1 : 0u;
+            if ((changedRest & protectedCycles) != 0) {
                 Service.Log.Warning("Skipping rest-day adjustment: would affect cycles already done or in progress");
                 Service.ChatGui.Print("Skipping rest-day adjustment for this week — set rest days manually if needed", "visland");
             }

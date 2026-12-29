@@ -203,8 +203,6 @@
   "RareAnimals.FlightRequired": "Flying access required",
   "RareAnimals.ToolCount": "Makeshift: {0} | Flawless: {1}",
   "RareAnimals.Unknown": "Unknown",
-  "RareAnimals.Available": "Conditions met",
-  "RareAnimals.Unavailable": "Outside spawn window",
   "RareAnimals.Map": "Map",
   "RareAnimals.Capture": "Capture",
   "RareAnimals.Stop": "Stop capture",
