@@ -43,7 +43,7 @@ public class NavmeshIPC : IDisposable {
         _mtr.Stop();
     }
 
-    public bool IsRunning() => _mtr.IsPathingSafe;
+    public bool IsRunning() => _navigation.Following && _mtr.IsPathingSafe;
     public Vector3? CurrentWaypoint() => null;
     public int? RemainingWaypointCount() => null;
 

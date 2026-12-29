@@ -142,8 +142,6 @@ public static class LocalizationKeys {
         public const string ExecuteSingleStep = "Gathering.ExecuteSingleStep";
         public const string ExportRoute = "Gathering.ExportRoute";
         public const string GatherModeHelp = "Gathering.GatherModeHelp";
-        public const string GroundShortcuts = "Gathering.GroundShortcuts";
-        public const string GroundShortcutsHelp = "Gathering.GroundShortcutsHelp";
         public const string MoveToGroup = "Gathering.MoveToGroup";
         public const string NewGroup = "Gathering.NewGroup";
         public const string RenameGroup = "Gathering.RenameGroup";
@@ -191,7 +189,6 @@ public static class LocalizationKeys {
         public const string SwapToNormalWaypoint = "Gathering.SwapToNormalWaypoint";
         public const string ToggleInteractions = "Gathering.ToggleInteractions";
         public const string ToggleWaits = "Gathering.ToggleWaits";
-        public const string TryingDetour = "Gathering.TryingDetour";
         public const string WaitForCondition = "Gathering.WaitForCondition";
         public const string WaitMillisecondsFormat = "Gathering.WaitMillisecondsFormat";
         public const string WaitMs = "Gathering.WaitMs";

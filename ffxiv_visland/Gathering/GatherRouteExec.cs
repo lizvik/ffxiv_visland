@@ -102,12 +102,9 @@ public class GatherRouteExec : IDisposable {
     public void Finish() {
         _dismount.Reset();
         _movement.Cancel();
-        _movement.Shortcut.Reset();
-        _movement.OffMesh.Reset();
 
         _actionGate.Reset();
         _movement.Jump.Reset();
-        _movement.Detour.Reset();
         _movement.Stuck.Reset();
         _recovery.ResetRetries();
         _recoveryWaypoint = -1;
@@ -138,8 +135,6 @@ public class GatherRouteExec : IDisposable {
         }
         if (CurrentRoute != null && Paused) {
             _movement.Cancel();
-            _movement.Shortcut.Cancel();
-            _movement.OffMesh.Cancel();
 
             _movement.StopNavigation();
             _movement.Requested = false;
@@ -178,16 +173,13 @@ public class GatherRouteExec : IDisposable {
             _movement.StopNavigation();
             _movement.Requested = false;
             _recovery.ResetRetries();
-            _movement.Detour.Reset();
             _movement.Jump.Reset();
             _actionGate.Reset();
-
-            _movement.Shortcut.Reset();
-            _movement.OffMesh.Reset();
             _recoveryWaypoint = CurrentWaypoint;
         }
+        var arrivalRadius = MathF.Max(wp.Radius, 1.5f);
         if (!_movement.Active && (_movement.Result != MovementResult.Arrived
-            || Vector3.DistanceSquared(Player.Position, wp.Position) > wp.Radius * wp.Radius))
+            || Vector3.DistanceSquared(Player.Position, wp.Position) > arrivalRadius * arrivalRadius))
             _movement.Begin(CurrentWaypoint, wp.Position);
         if (_navigationWasDiving != Player.IsDiving) {
             _dismount.Reset();
@@ -197,9 +189,6 @@ public class GatherRouteExec : IDisposable {
             _movement.StopNavigation();
             _movement.Requested = false;
             _navigationWasDiving = Player.IsDiving;
-            _movement.Detour.Reset();
-            _movement.OffMesh.Reset();
-            _movement.Shortcut.Cancel();
             _movement.Jump.Reset();
             _movement.Stuck.Reset();
 
@@ -209,7 +198,7 @@ public class GatherRouteExec : IDisposable {
             return;
         }
         var toWaypoint = wp.Position - Player.Position;
-        var needToGetCloser = !float.IsFinite(toWaypoint.LengthSquared()) || toWaypoint.LengthSquared() > wp.Radius * wp.Radius;
+        var needToGetCloser = !float.IsFinite(toWaypoint.LengthSquared()) || toWaypoint.LengthSquared() > arrivalRadius * arrivalRadius;
         Pathfind = true;
         if ((needToGetCloser || Service.Navmesh.MovementTaskBusy) && _movement.CheckTimeout(Environment.TickCount64)) {
             Service.Log.Warning($"Movement to waypoint {CurrentWaypoint + 1} timed out; recovering navigation.");
@@ -280,8 +269,8 @@ public class GatherRouteExec : IDisposable {
             return;
         }
 
-        // clib may still be mounting or landing after entering the waypoint radius.
-        // Do not cancel it just because its path has reached the target.
+        // MTR may still be finishing arrival or landing after entering the waypoint radius.
+        // Do not cancel it just because the character entered the radius.
         if (Service.Navmesh.MovementTaskBusy || Service.Navmesh.IsDrainingSimpleMove) {
             SetState(State.WaitingForDestination);
             return;
@@ -289,13 +278,10 @@ public class GatherRouteExec : IDisposable {
         if (Player.Mounted && wp.InteractWithOID != 0) {
             if (!EnsureDismounted()) return;
         }
-        if (!_movement.Complete(Player.Position, wp.Radius, Player.ExclusiveFlying && wp.InteractWithOID != 0)) return;
-        _movement.Shortcut.Cancel();
-        _movement.OffMesh.Cancel();
+        if (!_movement.Complete(Player.Position, arrivalRadius, Player.ExclusiveFlying && wp.InteractWithOID != 0)) return;
         _movement.Jump.Reset();
         _movement.Stuck.Reset();
         _recovery.ResetRetries();
-        _movement.Detour.Reset();
         _movement.Requested = false;
         // force stop at destination to avoid a bug wherein you interact with the object and keep moving for a period of time
         if (Pathfind)
@@ -406,8 +392,6 @@ public class GatherRouteExec : IDisposable {
     private void RecoverNavigation(MovementResult failure = MovementResult.Stuck) {
         _movement.Fail(failure);
         _movement.RestartAttempt();
-        _movement.OffMesh.Cancel();
-        _movement.Shortcut.Cancel();
         _movement.Jump.Reset();
         _movement.Requested = false;
         _movement.StopNavigation();
