@@ -6,51 +6,60 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Ipc.Exceptions;
 
+using MeshStatus = (uint TerritoryId, bool GroundReady, bool FlightReady, bool JumpsReady, bool IsBuilding, float Progress);
+
 namespace MappingTheRealm.Ipc;
 
 public sealed class MappingTheRealmIpc
 {
     private readonly ICallGateSubscriber<bool> isReady;
-    private readonly ICallGateSubscriber<bool> isPathingForCaller;
+    private readonly ICallGateSubscriber<MeshStatus> getMeshStatus;
     private readonly ICallGateSubscriber<bool> isMoving;
     private readonly ICallGateSubscriber<bool> isPathfinding;
+    private readonly ICallGateSubscriber<bool> getJumpsEnabled;
     private readonly ICallGateSubscriber<Vector3, float, float, Vector3?> getNearestPointOnMesh;
     private readonly ICallGateSubscriber<Vector3, bool, float, Vector3?> getFloor;
-    private readonly ICallGateSubscriber<uint, Vector3, MovementOptions?, Task> pathTo;
+    private readonly ICallGateSubscriber<Vector3, Vector3, bool, CancellationToken, Task<Vector3[]>> calculatePath;
+    private readonly ICallGateSubscriber<Vector3, bool, Task> moveTo;
+    private readonly ICallGateSubscriber<Vector3[], bool, Task> moveAlongPath;
     private readonly ICallGateSubscriber<uint, Vector3, float, bool, MovementOptions?, Task> pathToArea;
+    private readonly ICallGateSubscriber<Task> stopAsync;
     private readonly ICallGateSubscriber<object> stop;
 
     public MappingTheRealmIpc(IDalamudPluginInterface pluginInterface)
     {
         isReady = pluginInterface.GetIpcSubscriber<bool>("MappingTheRealm.IsReady");
-        isPathingForCaller = pluginInterface.GetIpcSubscriber<bool>("MappingTheRealm.IsPathingForCaller");
+        getMeshStatus = pluginInterface.GetIpcSubscriber<MeshStatus>("MappingTheRealm.GetMeshStatus");
         isMoving = pluginInterface.GetIpcSubscriber<bool>("MappingTheRealm.IsMoving");
         isPathfinding = pluginInterface.GetIpcSubscriber<bool>("MappingTheRealm.IsPathfinding");
+        getJumpsEnabled = pluginInterface.GetIpcSubscriber<bool>("MappingTheRealm.GetJumpsEnabled");
         getNearestPointOnMesh = pluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>("MappingTheRealm.GetNearestPointOnMesh");
         getFloor = pluginInterface.GetIpcSubscriber<Vector3, bool, float, Vector3?>("MappingTheRealm.GetFloor");
-        pathTo = pluginInterface.GetIpcSubscriber<uint, Vector3, MovementOptions?, Task>("MappingTheRealm.PathTo");
+        calculatePath = pluginInterface.GetIpcSubscriber<Vector3, Vector3, bool, CancellationToken, Task<Vector3[]>>("MappingTheRealm.CalculatePath");
+        moveTo = pluginInterface.GetIpcSubscriber<Vector3, bool, Task>("MappingTheRealm.MoveTo");
+        moveAlongPath = pluginInterface.GetIpcSubscriber<Vector3[], bool, Task>("MappingTheRealm.MoveAlongPath");
         pathToArea = pluginInterface.GetIpcSubscriber<uint, Vector3, float, bool, MovementOptions?, Task>("MappingTheRealm.PathToArea");
+        stopAsync = pluginInterface.GetIpcSubscriber<Task>("MappingTheRealm.StopAsync");
         stop = pluginInterface.GetIpcSubscriber<object>("MappingTheRealm.Stop");
     }
 
-    public bool IsSupported => isReady.HasFunction && isPathingForCaller.HasFunction && isMoving.HasFunction && isPathfinding.HasFunction && pathTo.HasFunction && stop.HasAction;
+    public bool IsSupported => isReady.HasFunction && isMoving.HasFunction
+        && calculatePath.HasFunction && moveTo.HasFunction && moveAlongPath.HasFunction && stop.HasAction;
 
     public bool IsReadySafe
     {
         get
         {
             if (!isReady.HasFunction) return false;
-            try { return isReady.InvokeFunc(); }
-            catch (IpcNotReadyError) { return false; }
-        }
-    }
-
-    public bool IsPathingSafe
-    {
-        get
-        {
-            if (!isPathingForCaller.HasFunction) return false;
-            try { return isPathingForCaller.InvokeFunc(); }
+            try
+            {
+                if (!isReady.InvokeFunc())
+                    return false;
+                if (!getMeshStatus.HasFunction)
+                    return true;
+                var status = getMeshStatus.InvokeFunc();
+                return status.GroundReady || (!status.IsBuilding && (status.FlightReady || status.Progress >= 1f));
+            }
             catch (IpcNotReadyError) { return false; }
         }
     }
@@ -75,6 +84,16 @@ public sealed class MappingTheRealmIpc
         }
     }
 
+    public bool GetJumpsEnabledSafe
+    {
+        get
+        {
+            if (!getJumpsEnabled.HasFunction) return false;
+            try { return getJumpsEnabled.InvokeFunc(); }
+            catch (IpcNotReadyError) { return false; }
+        }
+    }
+
     public Vector3? GetNearestPointOnMesh(Vector3 pos, float halfExtentXZ, float halfExtentY)
     {
         if (!getNearestPointOnMesh.HasFunction) return null;
@@ -89,13 +108,33 @@ public sealed class MappingTheRealmIpc
         catch (IpcNotReadyError) { return null; }
     }
 
-    public Task PathToAsync(uint territory, Vector3 position, CancellationToken token,
-        MovementOptions? movementOptions = null) =>
-        RunRouteAsync(() => pathTo.InvokeFunc(territory, position, movementOptions), token);
+    public async Task<Vector3[]> CalculatePathAsync(Vector3 from, Vector3 to, bool fly, CancellationToken token)
+    {
+        if (!calculatePath.HasFunction) return [];
+        try { return await calculatePath.InvokeFunc(from, to, fly, token).WaitAsync(token); }
+        catch (IpcNotReadyError) { return []; }
+    }
+
+    public Task MoveToAsync(Vector3 destination, bool fly, CancellationToken token) =>
+        RunRouteAsync(() => moveTo.InvokeFunc(destination, fly), token);
+
+    public Task MoveAlongPathAsync(Vector3[] waypoints, bool fly, CancellationToken token) =>
+        RunRouteAsync(() => moveAlongPath.InvokeFunc(waypoints, fly), token);
 
     public Task PathToAreaAsync(uint territory, Vector3 center, float radius, bool includeHeight, CancellationToken token,
         MovementOptions? movementOptions = null) =>
         RunRouteAsync(() => pathToArea.InvokeFunc(territory, center, radius, includeHeight, movementOptions), token);
+
+    public async Task StopAsync(CancellationToken token = default)
+    {
+        if (!stopAsync.HasFunction)
+        {
+            Stop();
+            return;
+        }
+        try { await stopAsync.InvokeFunc().WaitAsync(token); }
+        catch (IpcNotReadyError) { }
+    }
 
     private async Task RunRouteAsync(Func<Task> start, CancellationToken token)
     {

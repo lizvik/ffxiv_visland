@@ -11,6 +11,7 @@ internal readonly record struct MovementSettings(uint MountId, float MountDistan
 
 internal interface IMovementBackend : IDisposable {
     bool Busy { get; }
+    bool Dispatched => Busy;
     string? Failure { get; }
     bool Start(Vector3 target, float tolerance, MovementSettings settings);
     void Cancel();
@@ -22,7 +23,7 @@ internal sealed class NavigationController(IMovementBackend backend,
     private (List<Vector3> Path, bool Volume)? _queuedPath;
     private bool _active, _disposed;
     public bool Busy => backend.Busy || _queuedPath.HasValue;
-    public bool Following => _active && backend.Busy;
+    public bool Following => _active && backend.Dispatched;
 
     public bool Request(Vector3 target, float tolerance, MovementSettings settings) {
         if (_disposed || Busy) return false;

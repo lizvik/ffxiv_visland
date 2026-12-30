@@ -269,16 +269,20 @@ public class GatherRouteExec : IDisposable {
             return;
         }
 
-        // MTR may still be finishing arrival or landing after entering the waypoint radius.
-        // Do not cancel it just because the character entered the radius.
-        if (Service.Navmesh.MovementTaskBusy || Service.Navmesh.IsDrainingSimpleMove) {
+        var canInteract = wp.InteractWithOID != 0
+            && (wp.Interaction != GatherRouteDB.InteractionType.Standard || FindObjectToInteractWith(wp) != null);
+
+        // Only wait for MTR to finish landing if we actually have a targetable node to interact with while airborne.
+        // If the node is unavailable/depleted, stay mounted and advance immediately to the next waypoint.
+        if (Service.Navmesh.IsDrainingSimpleMove
+            || (Service.Navmesh.MovementTaskBusy && canInteract && Player.ExclusiveFlying)) {
             SetState(State.WaitingForDestination);
             return;
         }
-        if (Player.Mounted && wp.InteractWithOID != 0) {
+        if (Player.Mounted && canInteract) {
             if (!EnsureDismounted()) return;
         }
-        if (!_movement.Complete(Player.Position, arrivalRadius, Player.ExclusiveFlying && wp.InteractWithOID != 0)) return;
+        if (!_movement.Complete(Player.Position, arrivalRadius, Player.ExclusiveFlying && canInteract)) return;
         _movement.Jump.Reset();
         _movement.Stuck.Reset();
         _recovery.ResetRetries();
@@ -287,7 +291,7 @@ public class GatherRouteExec : IDisposable {
         if (Pathfind)
             _movement.StopNavigation();
 
-        if (wp.InteractWithOID != 0) {
+        if (canInteract) {
             // Stop first, then allow landing and dismount animations to settle before interacting.
             var blocked = Player.IsJumping || Player.ExclusiveFlying || Player.IsCasting || Player.Mounting
                 || Player.AnimationLock > 0 || (!Player.Mounted && !Player.Normal && !Player.IsDiving);

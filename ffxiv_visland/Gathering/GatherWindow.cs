@@ -333,10 +333,14 @@ public class GatherWindow : Window {
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(PlayTooltip);
             ImGui.SameLine();
 
-            ImGui.PushStyleColor(ImGuiCol.Button, loop ? greenColor : redColor);
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, loop ? greenColor : redColor);
-            if (ImGuiEx.IconButton(FontAwesomeIcon.SyncAlt))
-                loop ^= true;
+            var isLooping = Exec.CurrentRoute != null ? Exec.Loop : loop;
+            ImGui.PushStyleColor(ImGuiCol.Button, isLooping ? greenColor : redColor);
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, isLooping ? greenColor : redColor);
+            if (ImGuiEx.IconButton(FontAwesomeIcon.SyncAlt)) {
+                loop = !isLooping;
+                if (Exec.CurrentRoute != null)
+                    Exec.Loop = loop;
+            }
             ImGui.PopStyleColor(2);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(Localization.GetText(LocalizationKeys.Gathering.LoopRoute));
             ImGui.SameLine();
