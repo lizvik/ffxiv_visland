@@ -150,12 +150,13 @@ unsafe class GranaryWindow : UIAttachedWindow {
                     destinations.Add((e->ExpeditionId, Utils.NumItems(e->RareItemId)));
             destinations.SortBy(e => e.count);
 
-            if (destinations.Count > 0) {
-                newDestinations[0] = destinations[0].id;
-                newDestinations[1] = destinations.Count > 1 && _config.Reassign == GranaryConfig.UpdateStrategy.BestDifferent ? destinations[1].id : destinations[0].id;
-                if (newDestinations[0] == currentDestinations[1] || newDestinations[1] == currentDestinations[0])
-                    Utils.Swap(ref newDestinations[0], ref newDestinations[1]); // don't reassign needlessly
-            }
+            if (destinations.Count == 0)
+                return;
+
+            newDestinations[0] = destinations[0].id;
+            newDestinations[1] = destinations.Count > 1 && _config.Reassign == GranaryConfig.UpdateStrategy.BestDifferent ? destinations[1].id : destinations[0].id;
+            if (newDestinations[0] == currentDestinations[1] || newDestinations[1] == currentDestinations[0])
+                Utils.Swap(ref newDestinations[0], ref newDestinations[1]); // don't reassign needlessly
         }
 
         var remainingBudgetDays = GranaryUtils.MaxDays();
@@ -163,7 +164,7 @@ unsafe class GranaryWindow : UIAttachedWindow {
             if ((allowedMask & (1u << i)) == 0)
                 continue; // this granary can't be reassigned
             var state = GranaryUtils.GetGranaryState(i);
-            if (state == null || newDestinations[i] == 0)
+            if (state == null)
                 continue;
             var curDays = state->RemainingDays;
             var newDays = (byte)Math.Min(7, curDays + remainingBudgetDays);

@@ -31,7 +31,7 @@ public static unsafe class GranaryUtils {
     // note: make sure to check that expedition is unlocked before calling this
     public static void SelectExpedition(byte granaryIndex, byte expeditionId, byte numDays) {
         var gstate = GetGranaryState(granaryIndex);
-        if (gstate == null || expeditionId == 0 || numDays == 0)
+        if (gstate == null || numDays == 0)
             return;
 
         Service.Log.Info($"Selecting expedition {expeditionId} for {numDays} days at granary {granaryIndex}");
